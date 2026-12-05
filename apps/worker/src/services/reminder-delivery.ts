@@ -13,8 +13,10 @@ import {
   getDueReminderDeliveries,
   completeReminderIfDone,
   getFriendById,
+  enrollFriendInScenario,
   jstNow,
 } from '@line-crm/db';
+import { attachTagAndFireSideEffects } from './friend-tag-attach.js';
 import type { LineClient, Message } from '@line-crm/line-sdk';
 import { addJitter, sleep } from './stealth.js';
 
@@ -77,6 +79,22 @@ export async function processReminderDeliveries(
           )
           .bind(logId, friend.id, step.message_type, content, jstNow())
           .run();
+
+        // 配信したあとの動き（タグを付ける／シナリオを始める）。失敗しても配信は成功扱いのまま。
+        if (step.on_deliver_tag_id) {
+          try {
+            await attachTagAndFireSideEffects(db, friend.id, step.on_deliver_tag_id);
+          } catch (err) {
+            console.error(`リマインダ段のタグ付与エラー (step ${step.id}):`, err);
+          }
+        }
+        if (step.on_deliver_scenario_id) {
+          try {
+            await enrollFriendInScenario(db, friend.id, step.on_deliver_scenario_id);
+          } catch (err) {
+            console.error(`リマインダ段のシナリオ開始エラー (step ${step.id}):`, err);
+          }
+        }
       }
 
       // 全ステップ配信済みかチェック
