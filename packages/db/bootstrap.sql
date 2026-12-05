@@ -868,7 +868,7 @@ CREATE TABLE IF NOT EXISTS reminder_steps (
   message_type    TEXT NOT NULL CHECK (message_type IN ('text', 'image', 'flex')),
   message_content TEXT NOT NULL,
   created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours'))
-, offset_days INTEGER, send_time TEXT);
+, offset_days INTEGER, send_time TEXT, on_deliver_tag_id TEXT, on_deliver_scenario_id TEXT);
 
 CREATE TABLE IF NOT EXISTS reminders (
   id          TEXT PRIMARY KEY,

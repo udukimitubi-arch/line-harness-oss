@@ -75,6 +75,8 @@ reminders.get('/api/reminders/:id', async (c) => {
           sendTime: s.send_time ?? null,
           messageType: s.message_type,
           messageContent: s.message_content,
+          onDeliverTagId: s.on_deliver_tag_id ?? null,
+          onDeliverScenarioId: s.on_deliver_scenario_id ?? null,
           createdAt: s.created_at,
         })),
       },
@@ -137,6 +139,8 @@ reminders.post('/api/reminders/:id/steps', async (c) => {
       sendTime?: string | null;
       messageType: string;
       messageContent: string;
+      onDeliverTagId?: string | null;
+      onDeliverScenarioId?: string | null;
     }>();
     // 送る時刻は「基準時刻から offsetMinutes 分」か「offsetDays 日前の sendTime（HH:MM）」のどちらか。
     const scheduled = body.sendTime !== undefined && body.sendTime !== null && body.sendTime !== '';
@@ -159,10 +163,12 @@ reminders.post('/api/reminders/:id/steps', async (c) => {
       sendTime: scheduled ? body.sendTime : null,
       messageType: body.messageType,
       messageContent: body.messageContent,
+      onDeliverTagId: body.onDeliverTagId ?? null,
+      onDeliverScenarioId: body.onDeliverScenarioId ?? null,
     });
     return c.json({
       success: true,
-      data: { id: step.id, reminderId: step.reminder_id, offsetMinutes: step.offset_minutes, offsetDays: step.offset_days ?? null, sendTime: step.send_time ?? null, messageType: step.message_type, createdAt: step.created_at },
+      data: { id: step.id, reminderId: step.reminder_id, offsetMinutes: step.offset_minutes, offsetDays: step.offset_days ?? null, sendTime: step.send_time ?? null, messageType: step.message_type, onDeliverTagId: step.on_deliver_tag_id ?? null, onDeliverScenarioId: step.on_deliver_scenario_id ?? null, createdAt: step.created_at },
     }, 201);
   } catch (err) {
     console.error('POST /api/reminders/:id/steps error:', err);
