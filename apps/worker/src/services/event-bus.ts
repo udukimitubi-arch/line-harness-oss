@@ -312,9 +312,9 @@ async function executeAction(
     case 'send_message': {
       if (!lineAccessToken || !friendId) throw new Error('LINE account credentials are unavailable for this action');
       const friend = await db
-        .prepare('SELECT line_user_id FROM friends WHERE id = ?')
+        .prepare('SELECT line_user_id, display_name FROM friends WHERE id = ?')
         .bind(friendId)
-        .first<{ line_user_id: string }>();
+        .first<{ line_user_id: string; display_name: string | null }>();
       if (!friend) break;
       const lineClient = new LineClient(lineAccessToken);
 
@@ -332,6 +332,13 @@ async function executeAction(
           resolvedType = tpl.message_type;
           resolvedContent = tpl.message_content;
         }
+      }
+
+      // {{name}} を友だちの表示名に置き換える（flex は JSON 文字列内に入るのでエスケープする）
+      if (resolvedContent.includes('{{name}}')) {
+        const displayName = friend.display_name ?? '';
+        const nameValue = resolvedType === 'flex' ? JSON.stringify(displayName).slice(1, -1) : displayName;
+        resolvedContent = resolvedContent.replace(/\{\{name\}\}/g, () => nameValue);
       }
 
       let msg: Message;
