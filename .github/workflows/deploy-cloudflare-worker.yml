@@ -134,6 +134,8 @@ jobs:
           LIFF_PUBLIC_URL: ${{ vars.LIFF_PUBLIC_URL }}
           LIFF_PAGES_PROJECT: ${{ vars.LIFF_PAGES_PROJECT }}
           MANIFEST_URL: ${{ vars.MANIFEST_URL }}
+          # 画像の保管場所（R2）。既定は line-harness-images。違う名前のときだけ変数で渡す。
+          R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME }}
         run: |
           test -n "$D1_DATABASE_ID"
           cd apps/worker
@@ -163,7 +165,7 @@ jobs:
           tmp="$(mktemp)"
           jq --arg acct "$CLOUDFLARE_ACCOUNT_ID" --arg d1 "$D1_DATABASE_ID" \
              --arg w "$WORKER_PUBLIC_URL" --arg a "$ADMIN_PUBLIC_URL" --arg ap "$ADMIN_PAGES_PROJECT" \
-             --arg lu "$LIFF_PUBLIC_URL" --arg lp "$LIFF_PAGES_PROJECT" --arg mu "$MANIFEST_URL" '
+             --arg lu "$LIFF_PUBLIC_URL" --arg lp "$LIFF_PAGES_PROJECT" --arg mu "$MANIFEST_URL" --arg r2 "$R2_BUCKET_NAME" '
             .vars.CF_ACCOUNT_ID = $acct
             | .vars.D1_DATABASE_ID = $d1
             | (if $w != "" then .vars.WORKER_PUBLIC_URL = $w else . end)
@@ -172,6 +174,7 @@ jobs:
             | (if $lu != "" then .vars.LIFF_PUBLIC_URL = $lu else . end)
             | (if $lp != "" then .vars.LIFF_PAGES_PROJECT = $lp else . end)
             | (if $mu != "" then .vars.MANIFEST_URL = $mu else . end)
+            | (if $r2 != "" then .r2_buckets |= map(if .binding == "IMAGES" then .bucket_name = $r2 else . end) else . end)
             # wrangler.toml enables the Workers Cache pilot only for the test
             # Worker and turns it off for production; match production here.
             | .cache = {"enabled": false}
