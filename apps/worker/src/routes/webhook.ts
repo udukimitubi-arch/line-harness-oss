@@ -14,7 +14,6 @@ import {
   getLineAccounts,
   jstNow,
   getEntryRouteByRefCode,
-  getMessageTemplateById,
   recordSignatureFailure,
   recordSignatureSuccess,
   UNATTRIBUTED_ACCOUNT_ID,
@@ -427,11 +426,11 @@ async function handleEvent(
       // Intro push from referral link
       if (referralRoute.intro_template_id) {
         try {
-          const template = await getMessageTemplateById(db, referralRoute.intro_template_id);
-          if (template) {
-            // 複数メッセージ（メッセージグループ・最大5通）のテンプレートも、そのまま全部送る
-            const { buildMessages } = await import('../services/message-group.js');
-            const introMessages = buildMessages(template.message_type, template.message_content, buildMessage);
+          // 複数メッセージ（メッセージグループ・最大5通）のテンプレートも、そのまま全部送る。
+          // {{name}}・{{metadata.KEY}} などの差し込みも友だちごとに展開する。
+          const { buildRouteIntroMessages } = await import('../services/route-intro.js');
+          const introMessages = await buildRouteIntroMessages(db, referralRoute.intro_template_id, friend.id, workerUrl);
+          if (introMessages) {
             await lineClient.pushMessage(userId, introMessages);
             console.log(`[follow] referral intro push sent route=${referralRoute.id} count=${introMessages.length}`);
           }

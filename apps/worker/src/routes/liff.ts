@@ -276,6 +276,37 @@ async function applyRefAttribution(
     }
   }
 
+  // 流入経路の「追加直後に送るテンプレート」を、すでに友だちの人にも送る。
+  // 新しく友だちになる人には follow webhook が送るので、ここでは送らない
+  // （isNewFriend、または今まだフォロー中でない＝これから追加・再追加する人）。
+  // 例：決済完了後のリダイレクト用の経路は、ほとんどが既存の友だちが通る。
+  if (route?.intro_template_id && !options?.isNewFriend) {
+    try {
+      const current = await db
+        .prepare('SELECT is_following, line_account_id FROM friends WHERE id = ?')
+        .bind(friend.id)
+        .first<{ is_following: number | null; line_account_id: string | null }>();
+      if (current?.is_following === 1) {
+        let accessToken = c.env.LINE_CHANNEL_ACCESS_TOKEN;
+        const account = options?.accountChannelId
+          ? await getLineAccountByChannelId(db, options.accountChannelId)
+          : current.line_account_id
+            ? await getLineAccountById(db, current.line_account_id)
+            : null;
+        if (account?.channel_access_token?.trim()) accessToken = account.channel_access_token;
+        const { buildRouteIntroMessages } = await import('../services/route-intro.js');
+        const messages = await buildRouteIntroMessages(db, route.intro_template_id, friend.id, c.env.WORKER_URL);
+        if (messages && accessToken) {
+          const { LineClient } = await import('@line-crm/line-sdk');
+          await new LineClient(accessToken).pushMessage(lineUserId, messages);
+          console.log(`[ref] route intro push sent to existing friend route=${route.id} count=${messages.length}`);
+        }
+      }
+    } catch (err) {
+      console.error('Route intro push for existing friend failed (non-blocking):', err);
+    }
+  }
+
   const effectiveTagId = route?.tag_id ?? trackedLink?.tag_id ?? offer?.tag_id ?? null;
   const effectiveScenarioId =
     route?.scenario_id ?? trackedLink?.scenario_id ?? offer?.scenario_id ?? null;
