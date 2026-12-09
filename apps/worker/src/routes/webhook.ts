@@ -464,7 +464,11 @@ async function handleEvent(
     }
 
     // イベントバス発火: friend_add（replyToken は Step 0 で使用済みの可能性あり）
-    await fireEvent(db, 'friend_add', { friendId: friend.id, eventData: { displayName: friend.display_name } }, lineAccessToken, lineAccountId);
+    // 流入経路が「アカウント共通の友だち追加時の動作を行わない」設定（run_account_friend_add_scenarios=0）
+    // のときは、friend_add のオートメーション（友だち追加時の挨拶・タグ付与など）も行わない。
+    if (runAccountScenarios) {
+      await fireEvent(db, 'friend_add', { friendId: friend.id, eventData: { displayName: friend.display_name } }, lineAccessToken, lineAccountId);
+    }
     return;
   }
 
