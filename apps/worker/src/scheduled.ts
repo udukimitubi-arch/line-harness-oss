@@ -15,14 +15,17 @@ import { refreshLineAccessTokens } from './services/token-refresh.js';
 import { processInsightFetch } from './services/insight-fetcher.js';
 import { processDueReminders } from './services/booking-reminders.js';
 import { runExpirer } from './services/booking-expirer.js';
+import { handleBookingEvent, processBookingEnded } from './services/booking-automation.js';
+import { bookingAutomationDeps } from './services/booking-automation-hooks.js';
 import { processDueEventReminders } from './services/event-booking-reminders.js';
 import { processDueMeetConsultationReminders } from './services/meet-consultation-reminders.js';
 import { runEventBookingExpirer } from './services/event-booking-expirer.js';
 import { logRetentionDays } from './services/log-retention.js';
 import { sendEventBookingNotification } from './services/event-booking-notifier.js';
 import { sendBookingNotification } from './services/booking-notifier.js';
-import { DEFAULT_ACCOUNT_SETTINGS } from './services/booking-types.js';
+import { DEFAULT_ACCOUNT_SETTINGS, isBookingRemindersEnabled } from './services/booking-types.js';
 import { lineProxy } from './routes/line-proxy.js';
+import { runQueueTick } from './services/queue-delivery.js';
 import type { Env } from './index.js';
 
 /**
@@ -112,17 +115,21 @@ export async function scheduled(
     console.error('token refresh error:', e);
   }
 
-  try {
-    const result = await processDueReminders(env.DB, {
-      now: new Date(),
-      sender: sendBookingNotification,
-      reminderHoursBefore: DEFAULT_ACCOUNT_SETTINGS.reminder_hours_before,
-    });
-    if (result.sent + result.failed > 0) {
-      console.log(`[booking-reminders] sent=${result.sent} failed=${result.failed}`);
+  // BOOKING_REMINDERS_ENABLED=false で予約リマインド (前日 / N時間前) を止める。
+  // 既に pending の行も送らない (行は残るので、再度オンにすれば未来分は送られる)。
+  if (isBookingRemindersEnabled(env.BOOKING_REMINDERS_ENABLED)) {
+    try {
+      const result = await processDueReminders(env.DB, {
+        now: new Date(),
+        sender: sendBookingNotification,
+        reminderHoursBefore: DEFAULT_ACCOUNT_SETTINGS.reminder_hours_before,
+      });
+      if (result.sent + result.failed > 0) {
+        console.log(`[booking-reminders] sent=${result.sent} failed=${result.failed}`);
+      }
+    } catch (e) {
+      console.error('booking-reminders error:', e);
     }
-  } catch (e) {
-    console.error('booking-reminders error:', e);
   }
 
   try {
@@ -224,6 +231,14 @@ export async function scheduled(
     // 5分毎に全アカウント分の quota API を叩くと bot/info を分足→5分に
     // 落とした経緯 (上のコメント参照) と同じ過剰負荷になる。
     jobs.push(checkAccountHealth(env.DB, { checkQuota: isHourlyTick(event) }));
+    // 予約の「終了後」のきっかけ（友だち情報の更新・自動ルール・管理者通知）。
+    jobs.push(
+      processBookingEnded(bookingAutomationDeps(env)).then((result) => {
+        if (result.metadata + result.fired > 0) {
+          console.log(`[booking-ended] metadata=${result.metadata} fired=${result.fired}`);
+        }
+      }),
+    );
     jobs.push(
       processPendingMileageEvents(env.DB, { limit: 100 }).then((result) => {
         if (result.claimed > 0) {
@@ -263,12 +278,25 @@ export async function scheduled(
       const result = await runExpirer(env.DB, {
         now: new Date(),
         sender: sendBookingNotification,
+        onExpired: (bookingId) => handleBookingEvent(bookingAutomationDeps(env), bookingId, 'expired'),
       });
       console.log(
         `[booking-expirer] expired=${result.expired} idempotency_purged=${result.idempotencyPurged}`,
       );
     } catch (e) {
       console.error('booking-expirer error:', e);
+    }
+
+    // 順番待ち: 到着しない事前受付の自動キャンセル・呼び出し後の自動の不在・N組前のお知らせ。
+    try {
+      const result = await runQueueTick(env.DB, new Date(), env);
+      if (result.arrivalTimeouts + result.noShows + result.dayEnded + result.sent > 0) {
+        console.log(
+          `[queue] arrival_timeouts=${result.arrivalTimeouts} no_shows=${result.noShows} day_ended=${result.dayEnded} sent=${result.sent}`,
+        );
+      }
+    } catch (e) {
+      console.error('queue tick error:', e);
     }
   }
 

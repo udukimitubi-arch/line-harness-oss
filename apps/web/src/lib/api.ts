@@ -1018,7 +1018,8 @@ export const api = {
         method: 'PUT',
         body: JSON.stringify(data),
       }),
-    send: (id: string, data: { content: string; messageType?: string }) =>
+    /** expectedLineAccountId を付けると、実際の送信元アカウントと違うときは送らずに 409（account_mismatch）。 */
+    send: (id: string, data: { content: string; messageType?: string; expectedLineAccountId?: string | null }) =>
       fetchApi<ApiResponse<unknown>>(`/api/chats/${id}/send`, {
         method: 'POST',
         body: JSON.stringify(data),
@@ -1043,7 +1044,7 @@ export const api = {
       }),
     delete: (id: string) =>
       fetchApi<ApiResponse<null>>(`/api/reminders/${id}`, { method: 'DELETE' }),
-    addStep: (id: string, data: { offsetMinutes: number; messageType: string; messageContent: string }) =>
+    addStep: (id: string, data: { offsetMinutes: number; offsetDays?: number; sendTime?: string; messageType: string; messageContent: string }) =>
       fetchApi<ApiResponse<ReminderStep>>(`/api/reminders/${id}/steps`, {
         method: 'POST',
         body: JSON.stringify(data),
@@ -1767,6 +1768,19 @@ export interface BookingGoogleCalendarConnection {
   last_error: string | null;
 }
 
+/** 予約の決まり（apps/worker/src/services/booking-rules.ts と同じ形）。 */
+export interface BookingRules {
+  menuSelect: boolean
+  fixedMenuId: string | null
+  showMenuName: boolean
+  staffSelect: boolean
+  showStaffName: boolean
+  minLeadMinutes: number
+  cutoffPrevDayTime: string | null
+  maxDaysAhead: number | null
+  closedOnHolidays: boolean
+}
+
 function withAccount(path: string, accountId: string): string {
   return `${path}${path.includes('?') ? '&' : '?'}account_id=${encodeURIComponent(accountId)}`;
 }
@@ -1788,6 +1802,37 @@ export const bookingApi = {
   deleteMenu: (accountId: string, id: string) =>
     fetchApi<{ ok: true }>(withAccount(`/api/booking/admin/menus/${id}`, accountId), {
       method: 'DELETE',
+    }),
+  // 承認時に自動登録するリマインダー（メニューごと）
+  getMenuReminders: (accountId: string, menuId: string) =>
+    fetchApi<{ reminder_ids: string[] }>(withAccount(`/api/booking/admin/menus/${menuId}/reminders`, accountId)),
+  getMenuOptions: (accountId: string, menuId: string) =>
+    fetchApi<{ add_google_meet: boolean; max_active_per_friend: number | null }>(withAccount(`/api/booking/admin/menus/${menuId}/options`, accountId)),
+  setMenuOptions: (accountId: string, menuId: string, body: { add_google_meet?: boolean; max_active_per_friend?: number | null }) =>
+    fetchApi<{ add_google_meet: boolean; max_active_per_friend: number | null }>(withAccount(`/api/booking/admin/menus/${menuId}/options`, accountId), {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  setMenuReminders: (accountId: string, menuId: string, reminderIds: string[]) =>
+    fetchApi<{ reminder_ids: string[] }>(withAccount(`/api/booking/admin/menus/${menuId}/reminders`, accountId), {
+      method: 'PUT',
+      body: JSON.stringify({ reminder_ids: reminderIds }),
+    }),
+  // 予約の決まり（表示・受付の締切・何日先まで・祝日）
+  getBookingSettings: (accountId: string) =>
+    fetchApi<{ settings: BookingRules }>(withAccount('/api/booking/admin/booking-settings', accountId)),
+  setBookingSettings: (accountId: string, body: Partial<BookingRules>) =>
+    fetchApi<{ settings: BookingRules }>(withAccount('/api/booking/admin/booking-settings', accountId), {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  // 担当者の自動割り振りの優先度
+  getStaffPriority: (accountId: string, staffId: string) =>
+    fetchApi<{ priority: number }>(withAccount(`/api/booking/admin/staff/${staffId}/priority`, accountId)),
+  setStaffPriority: (accountId: string, staffId: string, priority: number) =>
+    fetchApi<{ priority: number }>(withAccount(`/api/booking/admin/staff/${staffId}/priority`, accountId), {
+      method: 'PUT',
+      body: JSON.stringify({ priority }),
     }),
   // Staff
   listStaff: (accountId: string) =>
@@ -2220,4 +2265,95 @@ export const webinarApi = {
   analytics: (id: string) => fetchApi<{ data: WebinarAnalytics }>(`/api/webinars/${id}/analytics`),
   userComments: (id: string) =>
     fetchApi<{ data: WebinarUserComment[] }>(`/api/webinars/${id}/user-comments`),
+}
+
+// ─── 順番待ち（Worker: /api/queue/admin/*）─────────────────
+
+export type QueueEntryStatus = 'waiting' | 'called' | 'visited' | 'no_show' | 'cancelled'
+export type QueueAction = 'call' | 'recall' | 'visit' | 'no_show' | 'defer' | 'cancel'
+
+export type QueueEntry = {
+  id: string
+  ticket_no: number
+  ticket_label: string
+  party_size: number
+  seat_type: string | null
+  kind: 'walk_in' | 'remote' | 'staff'
+  status: QueueEntryStatus
+  arrived: boolean
+  passed: boolean
+  groups_ahead: number
+  guest_label: string | null
+  has_line: boolean
+  call_count: number
+  called_at: string | null
+  created_at: string
+}
+
+export type QueueToday = {
+  business_date: string
+  is_open: boolean
+  remote_open: boolean
+  waiting_groups: number
+  entries: QueueEntry[]
+  stats: Record<QueueEntryStatus, number> & { total: number }
+}
+
+export type QueueSettings = {
+  openTime: string | null
+  closeTime: string | null
+  remoteStartMinutesBefore: number
+  remoteMaxPercent: number | null
+  remoteStopAtGroups: number | null
+  notifyBeforeGroups: number
+  arrivalTimeoutMinutes: number
+  noShowMinutes: number
+  maxPartySize: number
+  seatTypes: string[]
+  visitTagId: string | null
+  noShowTagId: string | null
+  sendConfirmation: boolean
+}
+
+export type QueueAdminSettings = {
+  settings: QueueSettings
+  is_open: boolean
+  remote_open: boolean
+  checkin_token: string
+  liff_id: string | null
+}
+
+export const queueApi = {
+  today: (accountId: string) => fetchApi<QueueToday>(withAccount('/api/queue/admin/entries', accountId)),
+  addEntry: (accountId: string, body: { party_size: number; seat_type?: string | null; guest_label?: string | null }) =>
+    fetchApi<{ entry: QueueEntry }>(withAccount('/api/queue/admin/entries', accountId), {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  act: (accountId: string, entryId: string, action: QueueAction) =>
+    fetchApi<{ entry: QueueEntry }>(withAccount(`/api/queue/admin/entries/${encodeURIComponent(entryId)}/action`, accountId), {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    }),
+  getSettings: (accountId: string) => fetchApi<QueueAdminSettings>(withAccount('/api/queue/admin/settings', accountId)),
+  saveSettings: (
+    accountId: string,
+    body: { settings?: Partial<QueueSettings>; is_open?: boolean; remote_open?: boolean; rotate_token?: boolean },
+  ) =>
+    fetchApi<QueueAdminSettings>(withAccount('/api/queue/admin/settings', accountId), {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+}
+
+/** 店頭QRに入れる URL。LINE のカメラで読むと順番待ちの画面が開く。 */
+export function queueCheckinUrl(liffId: string, token: string): string {
+  const id = encodeURIComponent(liffId)
+  return `https://liff.line.me/${id}/?page=queue&liffId=${id}&t=${encodeURIComponent(token)}`
+}
+
+/** リッチメニューなどに置く事前受付の URL（合言葉なし）。 */
+export function queueRemoteUrl(liffId: string): string {
+  const id = encodeURIComponent(liffId)
+  return `https://liff.line.me/${id}/?page=queue&liffId=${id}`
 }

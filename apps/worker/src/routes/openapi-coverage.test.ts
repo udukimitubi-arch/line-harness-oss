@@ -75,13 +75,14 @@ function documentedRoutes(): string[] {
  * 迷ったら KNOWN_GAPS に置く（負債として見えるほうが安全）。
  */
 const CLIENT_ONLY: readonly string[] = [
-  // liff (29)
+  // liff (30)
   'GET /api/liff/affiliate/me',
   'GET /api/liff/affiliate/offers',
   'GET /api/liff/booking/availability',
   'GET /api/liff/booking/me',
   'GET /api/liff/booking/menus',
   'GET /api/liff/booking/menus/{id}/staff',
+  'GET /api/liff/booking/settings',
   'GET /api/liff/config',
   'GET /api/liff/events/me',
   'GET /api/liff/events/me/{bookingId}',
@@ -126,7 +127,7 @@ const CLIENT_ONLY: readonly string[] = [
  * rich-menu-groups / integrations あたりが機能として大きい。
  */
 const KNOWN_GAPS: readonly string[] = [
-  // booking (26)
+  // booking (28)
   'DELETE /api/booking/admin/menus/{id}',
   'DELETE /api/booking/admin/staff/{id}',
   'DELETE /api/booking/admin/staff/{id}/google-calendar',
@@ -135,6 +136,8 @@ const KNOWN_GAPS: readonly string[] = [
   'GET /api/booking/admin/menus',
   'GET /api/booking/admin/menus/{id}/staff',
   'GET /api/booking/admin/pending-count',
+  'GET /api/booking/admin/notification-settings',
+  'PUT /api/booking/admin/notification-settings',
   'GET /api/booking/admin/requests',
   'GET /api/booking/admin/staff',
   'GET /api/booking/admin/staff/{id}/availability-rules',

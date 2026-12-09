@@ -192,6 +192,33 @@ CREATE TABLE IF NOT EXISTS automations (
   updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours'))
 , line_account_id TEXT);
 
+CREATE TABLE IF NOT EXISTS booking_admin_notifications (
+  id                TEXT PRIMARY KEY,
+  line_account_id   TEXT NOT NULL,
+  event             TEXT NOT NULL CHECK (event IN ('requested','approved','rejected','expired','cancelled','ended')),
+  channel           TEXT NOT NULL CHECK (channel IN ('chatwork','webhook')),
+  target            TEXT NOT NULL,
+  message_template  TEXT NOT NULL,
+  minutes_after     INTEGER NOT NULL DEFAULT 30,
+  is_active         INTEGER NOT NULL DEFAULT 1,
+  created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')),
+  updated_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours'))
+);
+
+CREATE TABLE IF NOT EXISTS booking_event_marks (
+  booking_id  TEXT NOT NULL,
+  mark        TEXT NOT NULL,
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')),
+  PRIMARY KEY (booking_id, mark)
+);
+
+CREATE TABLE IF NOT EXISTS booking_friend_reminders (
+  booking_id          TEXT NOT NULL,
+  friend_reminder_id  TEXT NOT NULL,
+  created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')),
+  PRIMARY KEY (booking_id, friend_reminder_id)
+);
+
 CREATE TABLE IF NOT EXISTS booking_idempotency_keys (
   key              TEXT PRIMARY KEY,
   line_account_id  TEXT NOT NULL,
@@ -200,6 +227,26 @@ CREATE TABLE IF NOT EXISTS booking_idempotency_keys (
   response_body    TEXT NOT NULL,
   created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')),
   expires_at       TEXT NOT NULL                  -- UTC ISO8601
+);
+
+CREATE TABLE IF NOT EXISTS booking_meet_urls (
+  booking_id  TEXT PRIMARY KEY,
+  meet_url    TEXT NOT NULL,
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours'))
+);
+
+CREATE TABLE IF NOT EXISTS booking_menu_options (
+  menu_id          TEXT PRIMARY KEY,
+  add_google_meet  INTEGER NOT NULL DEFAULT 0,
+  created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')),
+  updated_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours'))
+, max_active_per_friend INTEGER);
+
+CREATE TABLE IF NOT EXISTS booking_menu_reminders (
+  menu_id      TEXT NOT NULL,
+  reminder_id  TEXT NOT NULL,
+  created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')),
+  PRIMARY KEY (menu_id, reminder_id)
 );
 
 CREATE TABLE IF NOT EXISTS booking_reminders (
@@ -212,6 +259,12 @@ CREATE TABLE IF NOT EXISTS booking_reminders (
   retry_count   INTEGER NOT NULL DEFAULT 0,
   last_error    TEXT,
   FOREIGN KEY (booking_id) REFERENCES bookings(id)
+);
+
+CREATE TABLE IF NOT EXISTS booking_staff_priority (
+  staff_id    TEXT PRIMARY KEY,
+  priority    INTEGER NOT NULL DEFAULT 0,
+  updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours'))
 );
 
 CREATE TABLE IF NOT EXISTS bookings (
@@ -824,6 +877,44 @@ CREATE TABLE IF NOT EXISTS pool_accounts (
   UNIQUE(pool_id, line_account_id)
 );
 
+CREATE TABLE IF NOT EXISTS queue_entries (
+  id                TEXT PRIMARY KEY,
+  line_account_id   TEXT NOT NULL,
+  business_date     TEXT NOT NULL,
+  ticket_no         INTEGER NOT NULL,
+  -- LINE を使わない人をスタッフが代わりに受付したときは NULL。
+  friend_id         TEXT,
+  guest_label       TEXT,
+  party_size        INTEGER NOT NULL,
+  seat_type         TEXT,
+  kind              TEXT NOT NULL CHECK (kind IN ('walk_in', 'remote', 'staff')),
+  status            TEXT NOT NULL CHECK (status IN ('waiting', 'called', 'visited', 'no_show', 'cancelled')),
+  -- 列の並び。小さいほど前。後回し・到着時の繰り上げはこの値を動かす。
+  sort_key          REAL NOT NULL,
+  arrived_at        TEXT,
+  -- 到着前に順番が来て、次の人を先に呼んだ時刻。
+  passed_at         TEXT,
+  near_notified_at  TEXT,
+  called_at         TEXT,
+  call_count        INTEGER NOT NULL DEFAULT 0,
+  finished_at       TEXT,
+  cancel_reason     TEXT,
+  created_at        TEXT NOT NULL,
+  updated_at        TEXT NOT NULL,
+  UNIQUE (line_account_id, business_date, ticket_no)
+);
+
+CREATE TABLE IF NOT EXISTS queue_settings (
+  line_account_id  TEXT PRIMARY KEY,
+  -- 受付時間・事前受付の上限・お知らせの組数などの決まり（services/queue.ts の QueueSettings）。
+  settings_json    TEXT NOT NULL DEFAULT '{}',
+  -- 店頭QRに入れる合言葉。これを持っている人だけが「その場で受付」と「到着」をできる。
+  checkin_token    TEXT NOT NULL,
+  is_open          INTEGER NOT NULL DEFAULT 1,
+  remote_open      INTEGER NOT NULL DEFAULT 1,
+  updated_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours'))
+);
+
 CREATE TABLE IF NOT EXISTS ref_tracking (
   id              TEXT PRIMARY KEY,
   ref_code        TEXT NOT NULL,
@@ -840,7 +931,7 @@ CREATE TABLE IF NOT EXISTS reminder_steps (
   message_type    TEXT NOT NULL CHECK (message_type IN ('text', 'image', 'flex')),
   message_content TEXT NOT NULL,
   created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours'))
-);
+, offset_days INTEGER, send_time TEXT, on_deliver_tag_id TEXT, on_deliver_scenario_id TEXT);
 
 CREATE TABLE IF NOT EXISTS reminders (
   id          TEXT PRIMARY KEY,
@@ -1287,6 +1378,9 @@ CREATE INDEX IF NOT EXISTS idx_automations_active ON automations (is_active);
 
 CREATE INDEX IF NOT EXISTS idx_automations_event ON automations (event_type);
 
+CREATE INDEX IF NOT EXISTS idx_booking_admin_notifications_account_event
+  ON booking_admin_notifications (line_account_id, event, is_active);
+
 CREATE INDEX IF NOT EXISTS idx_bookings_account_status_starts ON bookings (line_account_id, status, starts_at);
 
 CREATE INDEX IF NOT EXISTS idx_bookings_friend_starts ON bookings (friend_id, starts_at DESC);
@@ -1447,6 +1541,12 @@ CREATE INDEX IF NOT EXISTS idx_notifications_event_account ON notifications (eve
 
 CREATE INDEX IF NOT EXISTS idx_notifications_status ON notifications (status);
 
+CREATE INDEX IF NOT EXISTS idx_queue_entries_active
+  ON queue_entries(line_account_id, business_date, status, sort_key);
+
+CREATE INDEX IF NOT EXISTS idx_queue_entries_friend
+  ON queue_entries(friend_id, business_date, status);
+
 CREATE INDEX IF NOT EXISTS idx_ref_tracking_friend ON ref_tracking (friend_id);
 
 CREATE INDEX IF NOT EXISTS idx_ref_tracking_friend_created ON ref_tracking(friend_id, created_at);
@@ -1542,6 +1642,10 @@ CREATE INDEX IF NOT EXISTS idx_webinar_viewers_webinar
 CREATE UNIQUE INDEX IF NOT EXISTS uq_google_calendar_connections_active_staff
   ON google_calendar_connections (staff_id)
   WHERE staff_id IS NOT NULL AND is_active = 1;
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_queue_entries_active_friend
+  ON queue_entries(line_account_id, friend_id, business_date)
+  WHERE friend_id IS NOT NULL AND status IN ('waiting', 'called');
 
 CREATE UNIQUE INDEX IF NOT EXISTS x_gate_entry_line_identity ON x_gate_entries(gate_id,line_user_id);
 

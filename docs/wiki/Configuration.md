@@ -107,6 +107,80 @@ export type Env = {
 
 詳しい設定手順、ライブCTAから予約確定までの流れ、エラー解決方法は [Googleカレンダー連携とライブCTA即時予約](28-Google-Calendar-and-Webinar-Booking.md) を参照してください。
 
+### 予約リマインドのオン・オフ（BOOKING_REMINDERS_ENABLED）
+
+予約カレンダーの標準リマインド（開始24時間前・2時間前の固定文）は、Worker の変数 `BOOKING_REMINDERS_ENABLED` で止められます。
+
+- `false` / `0` / `off` / `no`：止める。承認しても `booking_reminders` に行を入れず、cron も送りません（すでに `pending` の行も送りません）。
+- 未設定・それ以外の値：送る（従来どおり）。
+
+止まるのは予約カレンダーの2通だけです。申し込み・承認・却下・期限切れの通知、イベント予約のリマインド、Meet相談のリマインドはそのまま届きます。
+
+`wrangler deploy` はダッシュボードで足した変数を消すため、フォーク運用ではリポジトリの Variables に `BOOKING_REMINDERS_ENABLED=false` を登録してください。`deploy-cloudflare-worker.yml` が毎回の反映設定に書き込みます。
+
+### 予約通知の文面と申し込みの期限（notification-settings API）
+
+予約カレンダーの通知6種類の文面と、申し込みが期限切れになるまでの時間は、アカウントごとに API で変えられます（反映し直しは不要）。値は `account_settings` に保存されます。
+
+```bash
+# 読む
+curl "$W/api/booking/admin/notification-settings?account_id=$A" -H "Authorization: Bearer $K"
+# 変える（null で標準に戻す）
+curl -X PUT "$W/api/booking/admin/notification-settings?account_id=$A" \
+  -H "Authorization: Bearer $K" -H "Content-Type: application/json" \
+  -d '{"texts":{"requested":"","approved":"{datetime} のご予約が確定しました。"},"requestTtlHours":0}'
+```
+
+- `texts` のキー：`requested`（申し込み直後）/ `approved`（承認）/ `rejected`（却下）/ `expired`（期限切れ）/ `day_before`（前日）/ `hours_before`（N時間前）
+- 文面に `{menu}` `{staff}` `{datetime}` `{hours}` を書くと、メニュー名・担当者名・日時・時間数に置きかわります。
+- 空文字 `""` にした通知は送りません。キーが無ければ標準の文面です。
+- `requestTtlHours`：承認待ちのまま何時間たったら期限切れにするか（0〜720）。`0` は「予約の開始時刻を過ぎるまで期限切れにしない」。未設定は24時間。標準の期限切れ文面は「24 時間」と書いているので、期限を変えたら `expired` の文面も合わせて変えてください。
+
+### 予約のきっかけ（友だち情報・リマインダー・自動ルール・管理者通知）
+
+予約の流れ（申し込み・承認・却下・期限切れ・キャンセル・終了後）で、次のことが自動で動きます。どれも設定が無ければ何もしません。
+
+**友だち情報への記録**：きっかけのたびに、その友だちの友だち情報に最新の予約を書きます。シナリオ・自動応答・リマインダーの本文で `{{metadata.予約日}}` のように差し込めます。
+
+| キー | 例 |
+|---|---|
+| 予約日 | 10月25日(土) |
+| 予約開始時刻 / 予約終了時刻 | 10:00 / 11:00 |
+| 予約メニュー / 予約担当者 | LINE Harness 無料診断 / 秋元 |
+| 予約状態 | 申し込み中／確定／却下／期限切れ／キャンセル／終了 |
+| 予約の有無 | あり／なし（まだ終わっていない申し込み中か確定の予約があれば「あり」） |
+| 最終予約日 | 最後に確定した予約の日付 |
+| 予約URL | 承認時に付けた Google Meet の URL（付けていなければ空） |
+
+入るのは1件だけです。まだ終わっていない予約が複数あるときは、一番早い予約を書きます。
+
+**リマインダーへの自動登録**：管理画面「予約 → メニュー → 編集」で、承認したときに登録するリマインダーを選べます（API: `GET/PUT /api/booking/admin/menus/:id/reminders`）。予約の開始時刻を基準に登録し、キャンセル・却下・期限切れで外します。承認が遅れて送る時刻を過ぎたステップは送りません。リマインダーのステップは「基準時刻から何分」のほか、「N日前の HH:MM（日本時間）」でも作れます。
+
+**Google Meet を自動で付ける**：管理画面「予約 → メニュー → 編集」の「承認したら Google Meet を自動で付ける」をオンにすると（API: `GET/PUT /api/booking/admin/menus/:id/options`）、承認したとき担当者の Google カレンダーの予定に Meet を付けます。URL は承認の通知文の `{meet_url}`、友だち情報の `予約URL`、管理者通知の `{meet_url}` で使えます。担当者が Google カレンダーと連携していないと付きません。
+
+**自動ルールのきっかけ**：`booking_requested` / `booking_approved` / `booking_rejected` / `booking_expired` / `booking_cancelled` / `booking_ended`。条件に `{"menu_id": "...", "staff_id": "..."}` を書くと絞れます。`booking_ended` は `{"minutes_after": 30}` で終了から何分後に動かすかを決めます（省略時30分）。承認のときは `calendar_booked` も動きます。
+
+**管理者への通知**：`/api/booking/admin/notify-targets` で、きっかけごとにチャットワークか Webhook（https）へ送れます。文面の差し込みは `{event}` `{name}` `{date}` `{start}` `{end}` `{datetime}` `{menu}` `{staff}` `{status}` `{note}` `{admin_url}` `{meet_url}`。`POST /api/booking/admin/notify-targets/:id/test` で見本の予約を1回送れます。チャットワークのトークンは Worker のシークレット `CHATWORK_API_TOKEN` に置きます（`wrangler secret put CHATWORK_API_TOKEN` または Cloudflare の画面で「シークレット」として追加）。自分の投稿も未読になるよう `self_unread=1` を付けて送ります。
+
+**「来た」「来なかった」**：予約一覧で「完了」「無断」を付けると、自動ルールのきっかけ `booking_attended` / `booking_no_show` が動き、友だち情報の予約状態が「来た」「来なかった」になります。
+
+**時間について**：「終了後」と「リマインダー」は cron で拾うため、cron が5分ごとなら最大5分遅れます。6時間より前に終わった予約は「終了後」の対象にしません。お客さんが自分でキャンセルする機能は無いため、「キャンセル」は管理画面でキャンセルしたときに動きます。
+
+### 予約の決まり（表示・自動割り振り・上限・締切・祝日）
+
+管理画面「予約 → 予約の設定」（API: `GET/PUT /api/booking/admin/booking-settings`）で、アカウントごとに決めます。値は `account_settings`（key=`booking_rules`）に入ります。設定しなければ今までと同じ動きです。
+
+| 設定 | 中身 |
+|---|---|
+| メニューを選ばせる | オフにすると、決めたメニューに固定して、メニューの画面を飛ばす |
+| 担当者を選ばせる | オフにすると「おまかせ」。その時間に誰か1人でも空いていれば枠を出し、申し込み時に、空いている人のうち優先度（スタッフの編集画面。`/api/booking/admin/staff/:id/priority`）が大きい人へ割り振る。同じ時間に申し込みが重なったら次の人へ回す |
+| メニュー名・担当者名を出す | オフにすると、確認画面・お客さんへの通知・友だち情報に出さない（管理者通知には出る） |
+| 受付の締切 | 「開始の何分前まで」（既定60分）か「予約日の前日の HH:MM まで」 |
+| 何日先まで | 今日から何日先まで受け付けるか（空欄は制限なし） |
+| 祝日は受け付けない | 日本の祝日（振替休日・国民の休日を含む）を本体で計算して閉じる。その日にシフトを入れた担当者は開く |
+
+メニューごとに「1人が同時に持てる予約の数」も決められます（メニューの編集画面。`/api/booking/admin/menus/:id/options` の `max_active_per_friend`）。申し込み中と確定で、まだ終わっていない予約を数え、上限ならお客さんの画面で知らせます。
+
 ### 管理画面の環境変数
 
 Next.js 管理画面で必要な環境変数。Vercel / CF Pages のダッシュボードで設定:

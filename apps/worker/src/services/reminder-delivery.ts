@@ -1,4 +1,5 @@
 import { buildMessages } from './message-group.js';
+import { expandVariables, resolveMetadata } from './step-delivery.js';
 import { extractFlexAltText } from '../utils/flex-alt-text.js';
 
 /**
@@ -12,8 +13,10 @@ import {
   getDueReminderDeliveries,
   completeReminderIfDone,
   getFriendById,
+  enrollFriendInScenario,
   jstNow,
 } from '@line-crm/db';
+import { attachTagAndFireSideEffects } from './friend-tag-attach.js';
 import type { LineClient, Message } from '@line-crm/line-sdk';
 import { addJitter, sleep } from './stealth.js';
 
@@ -49,8 +52,13 @@ export async function processReminderDeliveries(
         }
       }
 
+      // {{name}} や {{metadata.予約日}} などの差し込み（シナリオと同じ書き方）。
+      const metadata = await resolveMetadata(db, friend);
+      const friendForVars = { ...friend, metadata };
+
       for (const step of fr.steps) {
-        const messages = buildMessages(step.message_type, step.message_content, buildMessage);
+        const content = expandVariables(step.message_content, friendForVars, undefined, step.message_type);
+        const messages = buildMessages(step.message_type, content, buildMessage);
         await deliveryClient.pushMessage(friend.line_user_id, messages);
 
         // Mark as delivered AFTER successful send.
@@ -69,8 +77,24 @@ export async function processReminderDeliveries(
             `INSERT INTO messages_log (id, friend_id, direction, message_type, content, source, created_at)
              VALUES (?, ?, 'outgoing', ?, ?, 'reminder', ?)`,
           )
-          .bind(logId, friend.id, step.message_type, step.message_content, jstNow())
+          .bind(logId, friend.id, step.message_type, content, jstNow())
           .run();
+
+        // 配信したあとの動き（タグを付ける／シナリオを始める）。失敗しても配信は成功扱いのまま。
+        if (step.on_deliver_tag_id) {
+          try {
+            await attachTagAndFireSideEffects(db, friend.id, step.on_deliver_tag_id);
+          } catch (err) {
+            console.error(`リマインダ段のタグ付与エラー (step ${step.id}):`, err);
+          }
+        }
+        if (step.on_deliver_scenario_id) {
+          try {
+            await enrollFriendInScenario(db, friend.id, step.on_deliver_scenario_id);
+          } catch (err) {
+            console.error(`リマインダ段のシナリオ開始エラー (step ${step.id}):`, err);
+          }
+        }
       }
 
       // 全ステップ配信済みかチェック

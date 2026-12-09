@@ -209,7 +209,7 @@ export default function MenusPage() {
         </LayerCard>
       )}
 
-      {editing && <Modal menu={editing} tags={tags} onSave={save} onClose={() => setEditing(null)} />}
+      {editing && <Modal menu={editing} tags={tags} accountId={selectedAccountId} onSave={save} onClose={() => setEditing(null)} />}
       <Dialog.Root role="alertdialog" open={deleteTarget !== null} onOpenChange={(open) => { if (!open) setDeleteTarget(null) }}><Dialog><Dialog.Title>メニューを削除しますか？</Dialog.Title><Dialog.Description className="mt-2">「{deleteTarget?.name}」を削除します。既存予約は維持されます。</Dialog.Description><div className="mt-6 flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setDeleteTarget(null)}>キャンセル</Button><Button type="button" variant="destructive" onClick={remove}>削除</Button></div></Dialog></Dialog.Root>
     </div>
   )
@@ -218,17 +218,53 @@ export default function MenusPage() {
 function Modal({
   menu,
   tags,
+  accountId,
   onSave,
   onClose,
 }: {
   menu: Partial<BookingMenu>
   tags: Tag[]
+  accountId: string | null
   onSave: (m: Partial<BookingMenu>) => Promise<void>
   onClose: () => void
 }) {
   const [form, setForm] = useState<Partial<BookingMenu>>(menu)
   const [saving, setSaving] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  // 承認したときに自動で登録するリマインダー（既存メニューだけ設定できる）
+  const [reminderOptions, setReminderOptions] = useState<Array<{ id: string; name: string }>>([])
+  const [reminderIds, setReminderIds] = useState<string[]>([])
+  const [remindersLoaded, setRemindersLoaded] = useState(false)
+  // 承認したときに Google Meet を付けるか（既存メニューだけ設定できる）
+  const [addGoogleMeet, setAddGoogleMeet] = useState(false)
+  // 1人が同時に持てる予約の数（空欄 = 上限なし）
+  const [maxActive, setMaxActive] = useState('')
+  const [optionsLoaded, setOptionsLoaded] = useState(false)
+
+  useEffect(() => {
+    if (!accountId || !menu.id) return
+    let cancelled = false
+    Promise.all([
+      api.reminders.list({ accountId }),
+      bookingApi.getMenuReminders(accountId, menu.id),
+      bookingApi.getMenuOptions(accountId, menu.id),
+    ])
+      .then(([list, linked, options]) => {
+        if (cancelled) return
+        if (list.success) setReminderOptions(list.data.map((r) => ({ id: r.id, name: r.name })))
+        setReminderIds(linked.reminder_ids)
+        setRemindersLoaded(true)
+        setAddGoogleMeet(options.add_google_meet)
+        setMaxActive(options.max_active_per_friend == null ? '' : String(options.max_active_per_friend))
+        setOptionsLoaded(true)
+      })
+      .catch(() => {
+        // 読めなくてもメニュー編集は続けられる
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [accountId, menu.id])
 
   function set<K extends keyof BookingMenu>(k: K, v: BookingMenu[K] | string | null) {
     setForm({ ...form, [k]: v })
@@ -238,6 +274,16 @@ function Modal({
     setSaving(true)
     setErr(null)
     try {
+      if (accountId && form.id && remindersLoaded) {
+        await bookingApi.setMenuReminders(accountId, form.id, reminderIds)
+      }
+      if (accountId && form.id && optionsLoaded) {
+        const limit = maxActive.trim() === '' ? null : Number(maxActive)
+        if (limit !== null && (!Number.isInteger(limit) || limit < 1 || limit > 100)) {
+          throw new Error('予約の数の上限は 1〜100 の数字で入れてください（上限なしは空欄）')
+        }
+        await bookingApi.setMenuOptions(accountId, form.id, { add_google_meet: addGoogleMeet, max_active_per_friend: limit })
+      }
       await onSave(form)
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
@@ -309,6 +355,56 @@ function Modal({
             />
             <p className="mt-1 text-xs text-gray-500">
               このメニューが予約されると、申込者の友だちに自動でこのタグが付きます。タグは既存のものから選択してください (友だち画面 / シナリオ等で使われているタグ)。
+            </p>
+          </div>
+          {form.id ? (
+            <div>
+              <Checkbox
+                label="承認したら Google Meet を自動で付ける"
+                checked={addGoogleMeet}
+                onCheckedChange={(checked) => setAddGoogleMeet(Boolean(checked))}
+              />
+              <p className="mt-1 text-xs text-gray-500">
+                担当者の Google カレンダーにできる予定に Meet を付けます。URL は承認の通知の {'{meet_url}'}、友だち情報の「予約URL」で使えます。担当者が Google カレンダーと連携していないと付きません。
+              </p>
+            </div>
+          ) : null}
+          {form.id ? (
+            <div>
+              <Input
+                label="1人が同時に持てる予約の数（空欄 = 上限なし）"
+                type="number"
+                min={1}
+                value={maxActive}
+                onChange={(e) => setMaxActive(e.target.value)}
+              />
+              <p className="mt-1 text-xs text-gray-500">
+                申し込み中と確定で、まだ終わっていない予約を数えます。上限に達したお客さんには、予約画面で知らせます。
+              </p>
+            </div>
+          ) : null}
+          <div>
+            <p className="text-sm font-medium text-gray-700">承認したときに登録するリマインダー</p>
+            {!form.id ? (
+              <p className="mt-1 text-xs text-gray-500">メニューを保存したあと、編集画面で選べます。</p>
+            ) : reminderOptions.length === 0 ? (
+              <p className="mt-1 text-xs text-gray-500">リマインダーがありません。「リマインダー」の画面で作ると、ここで選べます。</p>
+            ) : (
+              <div className="mt-1 space-y-1">
+                {reminderOptions.map((r) => (
+                  <Checkbox
+                    key={r.id}
+                    label={r.name}
+                    checked={reminderIds.includes(r.id)}
+                    onCheckedChange={(checked) =>
+                      setReminderIds((prev) => (checked ? [...prev, r.id] : prev.filter((id) => id !== r.id)))
+                    }
+                  />
+                ))}
+              </div>
+            )}
+            <p className="mt-1 text-xs text-gray-500">
+              予約を承認すると、予約の開始時刻を基準にして登録します。キャンセル・却下・期限切れで外れます。
             </p>
           </div>
           <Checkbox
