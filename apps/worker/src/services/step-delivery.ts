@@ -18,6 +18,7 @@ import {
   addTagToFriend,
   type DeliveryMode,
   type Friend,
+  enrollFriendInScenario,
 } from '@line-crm/db';
 import type { LineClient } from '@line-crm/line-sdk';
 import type { Message } from '@line-crm/line-sdk';
@@ -437,6 +438,14 @@ async function processSingleDelivery(
       await addTagToFriend(db, friend.id, currentStep.on_reach_tag_id);
     } catch (err) {
       console.error(`[scenario] tag attach failed step=${currentStep.id}:`, err);
+    }
+  }
+  // 到達時に別シナリオも開始する（失敗しても配信フローは止めない）
+  if (currentStep.on_reach_scenario_id) {
+    try {
+      await enrollFriendInScenario(db, friend.id, currentStep.on_reach_scenario_id);
+    } catch (err) {
+      console.error(`[scenario] scenario start failed step=${currentStep.id}:`, err);
     }
   }
   return true;

@@ -233,6 +233,14 @@ export async function pushImmediateFirstStep(
         console.error(`[immediate-first-step] tag attach failed step=${firstStep.id}:`, err);
       }
     };
+    const startReachScenario = async () => {
+      if (!firstStep.on_reach_scenario_id) return;
+      try {
+        await enrollFriendInScenario(db, friendId, firstStep.on_reach_scenario_id);
+      } catch (err) {
+        console.error(`[immediate-first-step] scenario start failed step=${firstStep.id}:`, err);
+      }
+    };
 
     // Which row to advance after a successful send (null = pure re-click
     // re-delivery: the row is already past step 1, leave it alone).
@@ -261,6 +269,7 @@ export async function pushImmediateFirstStep(
         await advancePastFirstStep(enrollmentRow.id);
         claimedEnrollmentId = null; // the advance released the claim
         await attachReachTag();
+        await startReachScenario();
         return false;
       }
     } else {
@@ -382,6 +391,7 @@ export async function pushImmediateFirstStep(
         await advancePastFirstStep(advanceTargetId);
         claimedEnrollmentId = null; // the advance released the claim
         await attachReachTag();
+        await startReachScenario();
       }
     };
 

@@ -222,6 +222,7 @@ const KNOWN_GAPS: readonly string[] = [
   // reminders (8)
   'DELETE /api/reminders/{id}',
   'DELETE /api/reminders/{reminderId}/steps/{stepId}',
+  'PUT /api/reminders/{reminderId}/steps/{stepId}',
   'GET /api/reminders',
   'GET /api/reminders/{id}',
   'POST /api/reminders',

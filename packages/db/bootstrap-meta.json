@@ -87,7 +87,8 @@
     "076_api_idempotency_keys.sql",
     "076_queue.sql",
     "077_api_line_sends.sql",
-    "077_reminder_step_actions.sql"
+    "077_reminder_step_actions.sql",
+    "078_scenario_step_on_reach_scenario.sql"
   ],
-  "migrationCount": 88
+  "migrationCount": 89
 }

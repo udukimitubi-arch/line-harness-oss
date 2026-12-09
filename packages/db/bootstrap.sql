@@ -996,7 +996,7 @@ CREATE TABLE IF NOT EXISTS scenario_steps (
   delivery_time   TEXT,
   template_id     TEXT REFERENCES templates(id) ON DELETE SET NULL,
   on_reach_tag_id TEXT REFERENCES tags(id) ON DELETE SET NULL,
-  created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')), condition_type TEXT, condition_value TEXT, next_step_on_false INTEGER,
+  created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')), condition_type TEXT, condition_value TEXT, next_step_on_false INTEGER, on_reach_scenario_id TEXT REFERENCES scenarios(id) ON DELETE SET NULL,
   UNIQUE (scenario_id, step_order)
 );
 
