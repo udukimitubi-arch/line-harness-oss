@@ -180,6 +180,7 @@ trackedLinks.patch('/api/tracked-links/:id', async (c) => {
     const id = c.req.param('id');
     const body = await c.req.json<{
       name?: string;
+      originalUrl?: string;
       tagId?: string | null;
       scenarioId?: string | null;
       introTemplateId?: string | null;
@@ -191,6 +192,11 @@ trackedLinks.patch('/api/tracked-links/:id', async (c) => {
       ogImageUrl?: string | null;
     }>();
 
+    // 行き先URLの差し替え（例：リッチメニューに埋め込んだ計測リンクの行き先を変える）。
+    // 計測リンクのURL（/t/...）は変わらないので、メニューやメッセージを作り直さなくてよい。
+    if (body.originalUrl !== undefined && !isHttpDestination(body.originalUrl)) {
+      return c.json({ success: false, error: 'originalUrl must be a valid http or https URL' }, 400);
+    }
     const link = await updateTrackedLink(c.env.DB, id, body);
     if (!link) {
       return c.json({ success: false, error: 'Tracked link not found' }, 404);
