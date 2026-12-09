@@ -453,6 +453,7 @@ forms.post('/api/forms/:id/submit', async (c) => {
       label: string;
       type: string;
       required?: boolean;
+      optionActions?: Record<string, { tagId?: string | null; scenarioId?: string | null }>;
     }>;
 
     for (const field of fields) {
@@ -589,6 +590,32 @@ forms.post('/api/forms/:id/submit', async (c) => {
       // Enroll in scenario
       if (form.on_submit_scenario_id) {
         sideEffects.push(enrollFriendInScenario(db, friendId, form.on_submit_scenario_id));
+      }
+
+      // 選択肢ごとの動作（フィールドの optionActions: { 選択肢の文字: { tagId?, scenarioId? } }）。
+      // 回答に含まれる選択肢だけ実行する。タグは同じ選択肢で重複して付けない。
+      {
+        const optionTagIds = new Set<string>();
+        const optionScenarioIds = new Set<string>();
+        for (const field of fields as Array<{ name: string; optionActions?: Record<string, { tagId?: string | null; scenarioId?: string | null }> }>) {
+          if (!field.optionActions) continue;
+          const answer = submissionData[field.name];
+          const picked = Array.isArray(answer) ? answer.map(String) : answer === undefined || answer === null || answer === '' ? [] : [String(answer)];
+          for (const value of picked) {
+            const action = field.optionActions[value];
+            if (action?.tagId) optionTagIds.add(action.tagId);
+            if (action?.scenarioId) optionScenarioIds.add(action.scenarioId);
+          }
+        }
+        for (const tagId of optionTagIds) {
+          sideEffects.push(attachTagAndFireSideEffects(db, friendId, tagId, {
+            defaultAccessToken: c.env.LINE_CHANNEL_ACCESS_TOKEN,
+            workerUrl: c.env.WORKER_URL,
+          }));
+        }
+        for (const scenarioId of optionScenarioIds) {
+          sideEffects.push(enrollFriendInScenario(db, friendId, scenarioId));
+        }
       }
 
       // If webhook returned a join_url (e.g. Meet Harness), send a Flex button to the user
