@@ -129,6 +129,11 @@ jobs:
           WORKER_PUBLIC_URL: ${{ vars.WORKER_PUBLIC_URL }}
           ADMIN_PUBLIC_URL: ${{ vars.ADMIN_PUBLIC_URL }}
           ADMIN_PAGES_PROJECT: ${{ vars.ADMIN_PAGES_PROJECT }}
+          # create-line-harness で入れた本番が持つ値。未設定のままだと wrangler.toml の
+          # 仮の値（line-harness-liff.pages.dev など）で上書きされるため、変数で渡す。
+          LIFF_PUBLIC_URL: ${{ vars.LIFF_PUBLIC_URL }}
+          LIFF_PAGES_PROJECT: ${{ vars.LIFF_PAGES_PROJECT }}
+          MANIFEST_URL: ${{ vars.MANIFEST_URL }}
         run: |
           test -n "$D1_DATABASE_ID"
           cd apps/worker
@@ -157,12 +162,16 @@ jobs:
           fi
           tmp="$(mktemp)"
           jq --arg acct "$CLOUDFLARE_ACCOUNT_ID" --arg d1 "$D1_DATABASE_ID" \
-             --arg w "$WORKER_PUBLIC_URL" --arg a "$ADMIN_PUBLIC_URL" --arg ap "$ADMIN_PAGES_PROJECT" '
+             --arg w "$WORKER_PUBLIC_URL" --arg a "$ADMIN_PUBLIC_URL" --arg ap "$ADMIN_PAGES_PROJECT" \
+             --arg lu "$LIFF_PUBLIC_URL" --arg lp "$LIFF_PAGES_PROJECT" --arg mu "$MANIFEST_URL" '
             .vars.CF_ACCOUNT_ID = $acct
             | .vars.D1_DATABASE_ID = $d1
             | (if $w != "" then .vars.WORKER_PUBLIC_URL = $w else . end)
             | (if $a != "" then .vars.ADMIN_PUBLIC_URL = $a else . end)
             | (if $ap != "" then .vars.ADMIN_PAGES_PROJECT = $ap else . end)
+            | (if $lu != "" then .vars.LIFF_PUBLIC_URL = $lu else . end)
+            | (if $lp != "" then .vars.LIFF_PAGES_PROJECT = $lp else . end)
+            | (if $mu != "" then .vars.MANIFEST_URL = $mu else . end)
             # wrangler.toml enables the Workers Cache pilot only for the test
             # Worker and turns it off for production; match production here.
             | .cache = {"enabled": false}
