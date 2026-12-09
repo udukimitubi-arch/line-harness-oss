@@ -10,6 +10,7 @@ import {
   createReminderStep,
   isValidReminderSendTime,
   deleteReminderStep,
+  updateReminderStepActions,
   enrollFriendInReminder,
   getFriendReminders,
   cancelFriendReminder,
@@ -172,6 +173,24 @@ reminders.post('/api/reminders/:id/steps', async (c) => {
     }, 201);
   } catch (err) {
     console.error('POST /api/reminders/:id/steps error:', err);
+    return c.json({ success: false, error: 'Internal server error' }, 500);
+  }
+});
+
+reminders.put('/api/reminders/:reminderId/steps/:stepId', async (c) => {
+  try {
+    const body = await c.req.json<{ onDeliverTagId?: string | null; onDeliverScenarioId?: string | null }>();
+    const step = await updateReminderStepActions(c.env.DB, c.req.param('reminderId'), c.req.param('stepId'), {
+      onDeliverTagId: body.onDeliverTagId,
+      onDeliverScenarioId: body.onDeliverScenarioId,
+    });
+    if (!step) return c.json({ success: false, error: 'Step not found' }, 404);
+    return c.json({
+      success: true,
+      data: { id: step.id, reminderId: step.reminder_id, onDeliverTagId: step.on_deliver_tag_id ?? null, onDeliverScenarioId: step.on_deliver_scenario_id ?? null },
+    });
+  } catch (err) {
+    console.error('PUT /api/reminders/:reminderId/steps/:stepId error:', err);
     return c.json({ success: false, error: 'Internal server error' }, 500);
   }
 });

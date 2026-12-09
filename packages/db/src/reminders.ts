@@ -139,6 +139,24 @@ export async function createReminderStep(
   return (await db.prepare(`SELECT * FROM reminder_steps WHERE id = ?`).bind(id).first<ReminderStepRow>())!;
 }
 
+/** ステップの配信後アクション（タグ付与・シナリオ開始）だけを更新する。渡した項目のみ変える（null で解除）。 */
+export async function updateReminderStepActions(
+  db: D1Database,
+  reminderId: string,
+  stepId: string,
+  input: { onDeliverTagId?: string | null; onDeliverScenarioId?: string | null },
+): Promise<ReminderStepRow | null> {
+  const sets: string[] = [];
+  const binds: unknown[] = [];
+  if (input.onDeliverTagId !== undefined) { sets.push('on_deliver_tag_id = ?'); binds.push(input.onDeliverTagId || null); }
+  if (input.onDeliverScenarioId !== undefined) { sets.push('on_deliver_scenario_id = ?'); binds.push(input.onDeliverScenarioId || null); }
+  if (sets.length > 0) {
+    await db.prepare(`UPDATE reminder_steps SET ${sets.join(', ')} WHERE id = ? AND reminder_id = ?`)
+      .bind(...binds, stepId, reminderId).run();
+  }
+  return (await db.prepare(`SELECT * FROM reminder_steps WHERE id = ? AND reminder_id = ?`).bind(stepId, reminderId).first<ReminderStepRow>()) ?? null;
+}
+
 export async function deleteReminderStep(db: D1Database, id: string): Promise<void> {
   await db.prepare(`DELETE FROM reminder_steps WHERE id = ?`).bind(id).run();
 }
