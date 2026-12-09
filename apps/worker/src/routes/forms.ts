@@ -14,7 +14,7 @@ import {
   jstNow,
   resolveDefaultLineAccount,
 } from '@line-crm/db';
-import { enrollFriendInScenario } from '@line-crm/db';
+import { enrollFriendInScenario, removeTagFromFriend } from '@line-crm/db';
 import { attachTagAndFireSideEffects } from '../services/friend-tag-attach.js';
 import { verifyCallerLineUserId } from '../services/liff-auth.js';
 import { pushViaHarnessProxy } from '../services/line-proxy-send.js';
@@ -448,7 +448,7 @@ forms.post('/api/forms/:id/submit', async (c) => {
       label: string;
       type: string;
       required?: boolean;
-      optionActions?: Record<string, { tagId?: string | null; scenarioId?: string | null }>;
+      optionActions?: Record<string, Array<{ type: string; tagId?: string; scenarioId?: string; reminderId?: string; targetDate?: string; cancelOthers?: boolean }>>;
     }>;
 
     for (const field of fields) {
@@ -587,29 +587,44 @@ forms.post('/api/forms/:id/submit', async (c) => {
         sideEffects.push(enrollFriendInScenario(db, friendId, form.on_submit_scenario_id));
       }
 
-      // 選択肢ごとの動作（フィールドの optionActions: { 選択肢の文字: { tagId?, scenarioId? } }）。
-      // 回答に含まれる選択肢だけ実行する。タグは同じ選択肢で重複して付けない。
+      // 選択肢ごとの動作（フィールドの optionActions: { 選択肢の文字: [動作, ...] }）。
+      // 回答に含まれる選択肢だけ実行する。動作は add_tag / remove_tag / start_scenario / enroll_reminder。
       {
-        const optionTagIds = new Set<string>();
-        const optionScenarioIds = new Set<string>();
-        for (const field of fields as Array<{ name: string; optionActions?: Record<string, { tagId?: string | null; scenarioId?: string | null }> }>) {
+        const doneKeys = new Set<string>();
+        for (const field of fields) {
           if (!field.optionActions) continue;
           const answer = submissionData[field.name];
           const picked = Array.isArray(answer) ? answer.map(String) : answer === undefined || answer === null || answer === '' ? [] : [String(answer)];
           for (const value of picked) {
-            const action = field.optionActions[value];
-            if (action?.tagId) optionTagIds.add(action.tagId);
-            if (action?.scenarioId) optionScenarioIds.add(action.scenarioId);
+            const raw = field.optionActions[value];
+            const actions = Array.isArray(raw) ? raw : [];
+            for (const action of actions) {
+              const key = JSON.stringify(action);
+              if (doneKeys.has(key)) continue;
+              doneKeys.add(key);
+              if (action.type === 'add_tag' && action.tagId) {
+                sideEffects.push(attachTagAndFireSideEffects(db, friendId, action.tagId, {
+                  defaultAccessToken: c.env.LINE_CHANNEL_ACCESS_TOKEN,
+                  workerUrl: c.env.WORKER_URL,
+                }));
+              } else if (action.type === 'remove_tag' && action.tagId) {
+                sideEffects.push(removeTagFromFriend(db, friendId, action.tagId));
+              } else if (action.type === 'start_scenario' && action.scenarioId) {
+                sideEffects.push(enrollFriendInScenario(db, friendId, action.scenarioId));
+              } else if (action.type === 'enroll_reminder' && action.reminderId && action.targetDate) {
+                sideEffects.push((async () => {
+                  const { enrollFriendInReminder, getFriendReminders, cancelFriendReminder } = await import('@line-crm/db');
+                  if (action.cancelOthers) {
+                    const current = await getFriendReminders(db, friendId!);
+                    for (const fr of current) {
+                      if (fr.status === 'active' && fr.reminder_id !== action.reminderId) await cancelFriendReminder(db, fr.id);
+                    }
+                  }
+                  await enrollFriendInReminder(db, { friendId: friendId!, reminderId: action.reminderId!, targetDate: action.targetDate! });
+                })());
+              }
+            }
           }
-        }
-        for (const tagId of optionTagIds) {
-          sideEffects.push(attachTagAndFireSideEffects(db, friendId, tagId, {
-            defaultAccessToken: c.env.LINE_CHANNEL_ACCESS_TOKEN,
-            workerUrl: c.env.WORKER_URL,
-          }));
-        }
-        for (const scenarioId of optionScenarioIds) {
-          sideEffects.push(enrollFriendInScenario(db, friendId, scenarioId));
         }
       }
 
