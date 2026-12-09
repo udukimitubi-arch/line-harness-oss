@@ -448,7 +448,7 @@ forms.post('/api/forms/:id/submit', async (c) => {
       label: string;
       type: string;
       required?: boolean;
-      optionActions?: Record<string, Array<{ type: string; tagId?: string; scenarioId?: string; reminderId?: string; targetDate?: string; cancelOthers?: boolean }>>;
+      optionActions?: Record<string, Array<{ type: string; tagId?: string; scenarioId?: string; reminderId?: string; targetDate?: string; cancelOthers?: boolean; messageContent?: string }>>;
     }>;
 
     for (const field of fields) {
@@ -588,7 +588,8 @@ forms.post('/api/forms/:id/submit', async (c) => {
       }
 
       // 選択肢ごとの動作（フィールドの optionActions: { 選択肢の文字: [動作, ...] }）。
-      // 回答に含まれる選択肢だけ実行する。動作は add_tag / remove_tag / start_scenario / enroll_reminder。
+      // 回答に含まれる選択肢だけ実行する。動作は add_tag / remove_tag / start_scenario / enroll_reminder / send_message。
+      const optionMessages: string[] = [];
       {
         const doneKeys = new Set<string>();
         for (const field of fields) {
@@ -611,6 +612,8 @@ forms.post('/api/forms/:id/submit', async (c) => {
                 sideEffects.push(removeTagFromFriend(db, friendId, action.tagId));
               } else if (action.type === 'start_scenario' && action.scenarioId) {
                 sideEffects.push(enrollFriendInScenario(db, friendId, action.scenarioId));
+              } else if (action.type === 'send_message' && action.messageContent) {
+                optionMessages.push(action.messageContent);
               } else if (action.type === 'enroll_reminder' && action.reminderId && action.targetDate) {
                 sideEffects.push((async () => {
                   const { enrollFriendInReminder, getFriendReminders, cancelFriendReminder } = await import('@line-crm/db');
@@ -754,11 +757,29 @@ forms.post('/api/forms/:id/submit', async (c) => {
             const { appendFriendToTrackedLinks } = await import('../services/auto-track.js');
             const decorated = await appendFriendToTrackedLinks(db, expanded, apiOrigin, friend.id);
             messages.push(buildMessage(form.on_submit_message_type, decorated));
-          } else {
-            // Default: send diagnostic result Flex
+          } else if (
+            optionMessages.length === 0 &&
+            !form.on_submit_tag_id &&
+            !form.on_submit_scenario_id &&
+            !(form.fields && form.fields.includes('"optionActions"'))
+          ) {
+            // Default: send diagnostic result Flex.
+            // 回答時の動作（タグ・シナリオ・選択肢ごとの動作）を設定したフォームでは、
+            // メッセージ未設定でも診断カードは送らない（設定した動作だけを行う）。
             messages.push(buildMessage('flex', JSON.stringify(resultFlex)));
           }
 
+          // 選択肢ごとのメッセージ（optionActions の send_message）
+          if (optionMessages.length > 0) {
+            const { appendFriendToTrackedLinks } = await import('../services/auto-track.js');
+            for (const content of optionMessages) {
+              const expandedOpt = expandVariables(content, friendData, apiOrigin, 'text');
+              const decoratedOpt = await appendFriendToTrackedLinks(db, expandedOpt, apiOrigin, friend.id);
+              messages.push(buildMessage('text', decoratedOpt));
+            }
+          }
+
+          if (messages.length === 0) return;
           // プロキシが LINE 送信と messages_log 記録を一体で行う。
           await pushViaHarnessProxy(
             new URL(c.req.url).origin,
