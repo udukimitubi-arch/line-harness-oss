@@ -323,9 +323,11 @@ async function handleEvent(
         try {
           const template = await getMessageTemplateById(db, referralRoute.intro_template_id);
           if (template) {
-            const message = buildMessage(template.message_type, template.message_content);
-            await lineClient.pushMessage(userId, [message]);
-            console.log(`[follow] referral intro push sent route=${referralRoute.id}`);
+            // 複数メッセージ（メッセージグループ・最大5通）のテンプレートも、そのまま全部送る
+            const { buildMessages } = await import('../services/message-group.js');
+            const introMessages = buildMessages(template.message_type, template.message_content, buildMessage);
+            await lineClient.pushMessage(userId, introMessages);
+            console.log(`[follow] referral intro push sent route=${referralRoute.id} count=${introMessages.length}`);
           }
         } catch (err) {
           console.error('[follow] referral intro push failed', err);
