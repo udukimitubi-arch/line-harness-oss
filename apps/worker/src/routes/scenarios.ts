@@ -65,6 +65,7 @@ function serializeStep(row: DbScenarioStep) {
     nextStepOnFalse: row.next_step_on_false ?? null,
     templateId: row.template_id ?? null,
     onReachTagId: row.on_reach_tag_id ?? null,
+    onReachScenarioId: row.on_reach_scenario_id ?? null,
     createdAt: row.created_at,
   };
 }
@@ -347,6 +348,7 @@ scenarios.post('/api/scenarios/:id/steps', async (c) => {
       nextStepOnFalse?: number | null;
       templateId?: string | null;
       onReachTagId?: string | null;
+      onReachScenarioId?: string | null;
     }>();
 
     if (body.stepOrder === undefined || !body.messageType || !body.messageContent) {
@@ -405,6 +407,7 @@ scenarios.post('/api/scenarios/:id/steps', async (c) => {
       deliveryTime: body.deliveryTime ?? null,
       templateId: body.templateId ?? null,
       onReachTagId: body.onReachTagId ?? null,
+      onReachScenarioId: body.onReachScenarioId ?? null,
     });
 
     return c.json({ success: true, data: serializeStep(step) }, 201);
@@ -432,6 +435,7 @@ scenarios.put('/api/scenarios/:id/steps/:stepId', async (c) => {
       nextStepOnFalse?: number | null;
       templateId?: string | null;
       onReachTagId?: string | null;
+      onReachScenarioId?: string | null;
     }>();
 
     // conditionType / conditionValue の partial-update 検証（OSS issue #120 回帰防止）。
@@ -573,6 +577,7 @@ scenarios.put('/api/scenarios/:id/steps/:stepId', async (c) => {
       delivery_time: body.deliveryTime,
       template_id: body.templateId,
       on_reach_tag_id: body.onReachTagId,
+      on_reach_scenario_id: body.onReachScenarioId,
     });
 
     if (!updated) {

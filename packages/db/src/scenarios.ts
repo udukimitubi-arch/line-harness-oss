@@ -33,6 +33,7 @@ export interface ScenarioStep {
   delivery_time: string | null;
   template_id: string | null;
   on_reach_tag_id: string | null;
+  on_reach_scenario_id: string | null;
   created_at: string;
 }
 
@@ -207,6 +208,7 @@ export interface CreateScenarioStepInput {
   deliveryTime?: string | null;
   templateId?: string | null;
   onReachTagId?: string | null;
+  onReachScenarioId?: string | null;
 }
 
 export async function createScenarioStep(
@@ -222,9 +224,9 @@ export async function createScenarioStep(
        (id, scenario_id, step_order, delay_minutes, message_type, message_content,
         condition_type, condition_value, next_step_on_false,
         offset_days, offset_minutes, delivery_time,
-        template_id, on_reach_tag_id,
+        template_id, on_reach_tag_id, on_reach_scenario_id,
         created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       id,
@@ -241,6 +243,7 @@ export async function createScenarioStep(
       input.deliveryTime ?? null,
       input.templateId ?? null,
       input.onReachTagId ?? null,
+      input.onReachScenarioId ?? null,
       now,
     )
     .run();
@@ -266,6 +269,7 @@ export type UpdateScenarioStepInput = Partial<
     | 'delivery_time'
     | 'template_id'
     | 'on_reach_tag_id'
+    | 'on_reach_scenario_id'
   >
 >;
 
@@ -324,6 +328,10 @@ export async function updateScenarioStep(
   if (updates.on_reach_tag_id !== undefined) {
     fields.push('on_reach_tag_id = ?');
     values.push(updates.on_reach_tag_id);
+  }
+  if (updates.on_reach_scenario_id !== undefined) {
+    fields.push('on_reach_scenario_id = ?');
+    values.push(updates.on_reach_scenario_id);
   }
 
   if (fields.length > 0) {

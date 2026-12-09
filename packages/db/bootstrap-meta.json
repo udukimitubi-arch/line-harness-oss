@@ -82,7 +82,8 @@
     "074_booking_meet.sql",
     "075_booking_rules.sql",
     "076_queue.sql",
-    "077_reminder_step_actions.sql"
+    "077_reminder_step_actions.sql",
+    "078_scenario_step_on_reach_scenario.sql"
   ],
-  "migrationCount": 83
+  "migrationCount": 84
 }
