@@ -20,6 +20,10 @@ export interface ReminderStepRow {
   send_time?: string | null;
   message_type: string;
   message_content: string;
+  /** この段を配信したあとに付けるタグ（NULL なら付けない） */
+  on_deliver_tag_id?: string | null;
+  /** この段を配信したあとに始めるシナリオ（NULL なら始めない） */
+  on_deliver_scenario_id?: string | null;
   created_at: string;
 }
 
@@ -120,6 +124,8 @@ export async function createReminderStep(
     /** sendTime とセットで「N 日前の HH:MM」。 */
     offsetDays?: number | null;
     sendTime?: string | null;
+    onDeliverTagId?: string | null;
+    onDeliverScenarioId?: string | null;
   },
 ): Promise<ReminderStepRow> {
   const id = crypto.randomUUID();
@@ -128,8 +134,8 @@ export async function createReminderStep(
   const offsetDays = scheduled ? Math.max(0, Math.trunc(input.offsetDays ?? 0)) : null;
   // 並び順（offset_minutes ASC）を保つため、日時指定のステップも目安の分を入れておく。
   const offsetMinutes = scheduled ? -(offsetDays as number) * 1440 : input.offsetMinutes;
-  await db.prepare(`INSERT INTO reminder_steps (id, reminder_id, offset_minutes, offset_days, send_time, message_type, message_content, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-    .bind(id, input.reminderId, offsetMinutes, offsetDays, scheduled ? input.sendTime : null, input.messageType, input.messageContent, now).run();
+  await db.prepare(`INSERT INTO reminder_steps (id, reminder_id, offset_minutes, offset_days, send_time, message_type, message_content, on_deliver_tag_id, on_deliver_scenario_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(id, input.reminderId, offsetMinutes, offsetDays, scheduled ? input.sendTime : null, input.messageType, input.messageContent, input.onDeliverTagId || null, input.onDeliverScenarioId || null, now).run();
   return (await db.prepare(`SELECT * FROM reminder_steps WHERE id = ?`).bind(id).first<ReminderStepRow>())!;
 }
 
