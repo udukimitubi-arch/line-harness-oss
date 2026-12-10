@@ -161,6 +161,30 @@ describe('tracked-link destination validation', () => {
     expect(await res.json()).toMatchObject({ success: true, data: { originalUrl } });
   });
 
+  function patchRequest(body: unknown) {
+    return trackedLinks.request('https://worker.example.com/api/tracked-links/link-1', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }, { DB: makeDb({}) }, executionCtx);
+  }
+
+  test.each(invalidDestinations)('PATCH rejects an invalid new destination before writing: %s', async (originalUrl) => {
+    dbMocks.updateTrackedLink.mockClear();
+    const res = await patchRequest({ originalUrl });
+    expect(res.status).toBe(400);
+    expect(dbMocks.updateTrackedLink).not.toHaveBeenCalled();
+  });
+
+  test('PATCH changes the destination and keeps the tracking URL', async () => {
+    const originalUrl = 'https://liff.line.me/123-abc?page=form&id=form-1';
+    dbMocks.updateTrackedLink.mockResolvedValue(makeLink({ original_url: originalUrl }));
+    const res = await patchRequest({ originalUrl });
+    expect(res.status).toBe(200);
+    expect(dbMocks.updateTrackedLink).toHaveBeenCalledWith(expect.anything(), 'link-1', expect.objectContaining({ originalUrl }));
+    expect(await res.json()).toMatchObject({ success: true, data: { originalUrl } });
+  });
+
   test.each(invalidDestinations)('/t rejects invalid legacy destinations before redirect or tracking: %s', async (originalUrl) => {
     dbMocks.getTrackedLinkByIdOrShortCode.mockResolvedValue(makeLink({ original_url: originalUrl }));
     const waitUntil = vi.fn();

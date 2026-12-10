@@ -12,7 +12,6 @@ import {
   getLineAccounts,
   jstNow,
   getEntryRouteByRefCode,
-  getMessageTemplateById,
 } from '@line-crm/db';
 import type { EntryRoute, Friend } from '@line-crm/db';
 import { fireEvent } from '../services/event-bus.js';
@@ -321,11 +320,13 @@ async function handleEvent(
       // Intro push from referral link
       if (referralRoute.intro_template_id) {
         try {
-          const template = await getMessageTemplateById(db, referralRoute.intro_template_id);
-          if (template) {
-            const message = buildMessage(template.message_type, template.message_content);
-            await lineClient.pushMessage(userId, [message]);
-            console.log(`[follow] referral intro push sent route=${referralRoute.id}`);
+          // 複数メッセージ（メッセージグループ・最大5通）のテンプレートも、そのまま全部送る。
+          // {{name}}・{{metadata.KEY}} などの差し込みも友だちごとに展開する。
+          const { buildRouteIntroMessages } = await import('../services/route-intro.js');
+          const introMessages = await buildRouteIntroMessages(db, referralRoute.intro_template_id, friend.id, workerUrl);
+          if (introMessages) {
+            await lineClient.pushMessage(userId, introMessages);
+            console.log(`[follow] referral intro push sent route=${referralRoute.id} count=${introMessages.length}`);
           }
         } catch (err) {
           console.error('[follow] referral intro push failed', err);
@@ -358,7 +359,11 @@ async function handleEvent(
     }
 
     // イベントバス発火: friend_add（replyToken は Step 0 で使用済みの可能性あり）
-    await fireEvent(db, 'friend_add', { friendId: friend.id, eventData: { displayName: friend.display_name } }, lineAccessToken, lineAccountId);
+    // 流入経路が「アカウント共通の友だち追加時の動作を行わない」設定（run_account_friend_add_scenarios=0）
+    // のときは、friend_add のオートメーション（友だち追加時の挨拶・タグ付与など）も行わない。
+    if (runAccountScenarios) {
+      await fireEvent(db, 'friend_add', { friendId: friend.id, eventData: { displayName: friend.display_name } }, lineAccessToken, lineAccountId);
+    }
     return;
   }
 
