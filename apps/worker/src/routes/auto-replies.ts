@@ -27,6 +27,7 @@ interface SerializedAutoReply {
   templateId: string | null;
   lineAccountId: string | null;
   isActive: boolean;
+  onlyOnce: boolean;
   createdAt: string;
   effectiveAccounts?: EffectiveAccount[];
 }
@@ -41,6 +42,7 @@ function serializeAutoReply(row: DbAutoReply): SerializedAutoReply {
     templateId: row.template_id,
     lineAccountId: row.line_account_id,
     isActive: Boolean(row.is_active),
+    onlyOnce: Boolean(row.only_once),
     createdAt: row.created_at,
   };
 }
@@ -157,6 +159,7 @@ autoReplies.post('/api/auto-replies', async (c) => {
       responseContent?: string;
       templateId?: string | null;
       lineAccountId?: string | null;
+      onlyOnce?: boolean;
     }>();
 
     if (!body.keyword) {
@@ -189,6 +192,7 @@ autoReplies.post('/api/auto-replies', async (c) => {
       responseContent: resolvedResponseContent,
       templateId: body.templateId ?? null,
       lineAccountId: body.lineAccountId ?? null,
+      onlyOnce: body.onlyOnce === true,
     });
 
     return c.json({ success: true, data: serializeAutoReply(item) }, 201);
@@ -210,6 +214,7 @@ autoReplies.put('/api/auto-replies/:id', async (c) => {
       templateId?: string | null;
       lineAccountId?: string | null;
       isActive?: boolean;
+      onlyOnce?: boolean;
     }>();
 
     const input: Record<string, unknown> = {};
@@ -220,6 +225,7 @@ autoReplies.put('/api/auto-replies/:id', async (c) => {
     if ('templateId' in body) input.templateId = body.templateId;
     if ('lineAccountId' in body) input.lineAccountId = body.lineAccountId;
     if (body.isActive !== undefined) input.isActive = body.isActive;
+    if (body.onlyOnce !== undefined) input.onlyOnce = body.onlyOnce;
 
     // templateId が新たに set されて responseContent が来てない場合は template の
     // 現在値を inline snapshot として書き込む (ON DELETE SET NULL の fallback 用)。

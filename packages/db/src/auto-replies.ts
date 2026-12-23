@@ -12,6 +12,8 @@ export interface AutoReply {
   template_id: string | null;
   line_account_id: string | null;
   is_active: number;
+  /** 1 = 1人1回だけ反応する (Lステップの「1人1回のみ」) */
+  only_once?: number;
   created_at: string;
 }
 
@@ -51,6 +53,7 @@ export interface CreateAutoReplyInput {
   responseContent: string;
   templateId?: string | null;
   lineAccountId?: string | null;
+  onlyOnce?: boolean;
 }
 
 export async function createAutoReply(
@@ -64,8 +67,8 @@ export async function createAutoReply(
     .prepare(
       `INSERT INTO auto_replies
          (id, keyword, match_type, response_type, response_content,
-          template_id, line_account_id, is_active, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+          template_id, line_account_id, is_active, only_once, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
     )
     .bind(
       id,
@@ -75,6 +78,7 @@ export async function createAutoReply(
       input.responseContent,
       input.templateId ?? null,
       input.lineAccountId ?? null,
+      input.onlyOnce ? 1 : 0,
       now,
     )
     .run();
@@ -90,6 +94,7 @@ export interface UpdateAutoReplyInput {
   templateId?: string | null;
   lineAccountId?: string | null;
   isActive?: boolean;
+  onlyOnce?: boolean;
 }
 
 export async function updateAutoReply(
@@ -112,6 +117,7 @@ export async function updateAutoReply(
            template_id = ?,
            line_account_id = ?,
            is_active = ?,
+           only_once = ?,
            created_at = ?
        WHERE id = ?`,
     )
@@ -123,6 +129,7 @@ export async function updateAutoReply(
       'templateId' in input ? (input.templateId ?? null) : existing.template_id,
       'lineAccountId' in input ? (input.lineAccountId ?? null) : existing.line_account_id,
       'isActive' in input ? (input.isActive ? 1 : 0) : existing.is_active,
+      'onlyOnce' in input ? (input.onlyOnce ? 1 : 0) : (existing.only_once ?? 0),
       existing.created_at,
       id,
     )
@@ -133,4 +140,20 @@ export async function updateAutoReply(
 
 export async function deleteAutoReply(db: D1Database, id: string): Promise<void> {
   await db.prepare(`DELETE FROM auto_replies WHERE id = ?`).bind(id).run();
+}
+
+/**
+ * 1人1回だけの自動応答を、この友だちに使ったと記録する。
+ * 記録できた (= まだ使っていなかった) ときだけ true。2回目以降は false。
+ */
+export async function claimAutoReplyOnce(
+  db: D1Database,
+  friendId: string,
+  autoReplyId: string,
+): Promise<boolean> {
+  const res = await db
+    .prepare(`INSERT OR IGNORE INTO auto_reply_once (friend_id, auto_reply_id, replied_at) VALUES (?, ?, ?)`)
+    .bind(friendId, autoReplyId, jstNow())
+    .run();
+  return (res.meta?.changes ?? 0) > 0;
 }
