@@ -1,5 +1,5 @@
 import type { LineClient, Message } from '@line-crm/line-sdk';
-import { getLineAccountById, getTemplateById } from '@line-crm/db';
+import { claimAutoReplyOnce, getLineAccountById, getTemplateById } from '@line-crm/db';
 import type { AutoReply, Friend } from '@line-crm/db';
 import { logOutgoingMessage } from './event-bus.js';
 import { renderBroadcastMessageContent } from './render-message.js';
@@ -103,9 +103,18 @@ export async function matchAndReply(
     .bind(lineAccountId)
     .all<AutoReply>();
 
-  const rule = autoReplies.results.find((r) => keywordMatches(r, incomingText, {
-    normalizeText: opts.inputKind !== 'postback',
-  }));
+  // 1人1回だけのルールは、この友だちがまだ使っていないものだけを候補にする。
+  // 使い済みなら次にマッチするルールへ進む (Lステップの「1人1回のみ」相当)。
+  let rule: AutoReply | undefined;
+  for (const r of autoReplies.results) {
+    if (!keywordMatches(r, incomingText, { normalizeText: opts.inputKind !== 'postback' })) continue;
+    if (r.only_once) {
+      const claimed = await claimAutoReplyOnce(db, friend.id, r.id);
+      if (!claimed) continue;
+    }
+    rule = r;
+    break;
+  }
   if (!rule) return { matched: false, replyTokenConsumed: false };
   if (rule.response_type === 'silent') return { matched: true, replyTokenConsumed: false };
 

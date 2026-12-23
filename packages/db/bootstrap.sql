@@ -167,6 +167,13 @@ CREATE TABLE IF NOT EXISTS auto_replies (
   line_account_id  TEXT DEFAULT NULL,
   is_active        INTEGER NOT NULL DEFAULT 1,
   created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours'))
+, only_once INTEGER NOT NULL DEFAULT 0);
+
+CREATE TABLE IF NOT EXISTS auto_reply_once (
+  friend_id     TEXT NOT NULL,
+  auto_reply_id TEXT NOT NULL,
+  replied_at    TEXT NOT NULL,
+  PRIMARY KEY (friend_id, auto_reply_id)
 );
 
 CREATE TABLE IF NOT EXISTS automation_logs (
