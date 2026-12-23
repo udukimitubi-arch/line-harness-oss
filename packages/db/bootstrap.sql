@@ -496,6 +496,13 @@ CREATE TABLE IF NOT EXISTS events (
   FOREIGN KEY (line_account_id) REFERENCES line_accounts(id)
 );
 
+CREATE TABLE IF NOT EXISTS flex_tap_once (
+  friend_id   TEXT NOT NULL,
+  message_key TEXT NOT NULL,
+  tapped_at   TEXT NOT NULL,
+  PRIMARY KEY (friend_id, message_key)
+);
+
 CREATE TABLE IF NOT EXISTS form_opens (
   id TEXT PRIMARY KEY,
   form_id TEXT NOT NULL,
@@ -1648,13 +1655,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_queue_entries_active_friend
   WHERE friend_id IS NOT NULL AND status IN ('waiting', 'called');
 
 CREATE UNIQUE INDEX IF NOT EXISTS x_gate_entry_line_identity ON x_gate_entries(gate_id,line_user_id);
-
-CREATE TABLE IF NOT EXISTS flex_tap_once (
-  friend_id   TEXT NOT NULL,
-  message_key TEXT NOT NULL,
-  tapped_at   TEXT NOT NULL,
-  PRIMARY KEY (friend_id, message_key)
-);
 
 INSERT OR IGNORE INTO auto_replies (id, keyword, match_type, response_type, response_content, template_id, line_account_id, is_active, created_at)
 VALUES ('builtin-mileage-wallet-keyword', 'マイル', 'exact', 'flex', '{"type":"bubble","size":"kilo","body":{"type":"box","layout":"vertical","paddingAll":"20px","contents":[{"type":"text","text":"あなたのHarnessマイル","weight":"bold","size":"lg","color":"#1e293b"},{"type":"text","text":"現在のマイル、獲得履歴、登録済みアカウント、次にマイルを獲得できる行動を確認できます。","wrap":true,"size":"sm","color":"#64748b","margin":"md"}]},"footer":{"type":"box","layout":"vertical","paddingAll":"16px","contents":[{"type":"button","style":"primary","color":"#06C755","height":"sm","action":{"type":"uri","label":"マイルを確認する","uri":"https://liff.line.me/{{liff_id}}/?page=affiliate&liffId={{liff_id}}"}}]}}', NULL, NULL, 1, '2026-08-11T00:00:00.000+09:00');
