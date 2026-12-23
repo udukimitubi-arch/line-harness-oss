@@ -492,7 +492,32 @@ async function handleEvent(
     const friend = await ensureFriendFromWebhookUser(db, lineClient, userId, lineAccountId);
     if (!friend) return;
 
-    const postbackData = (event as unknown as { postback: { data: string } }).postback.data;
+    let postbackData = (event as unknown as { postback: { data: string } }).postback.data;
+
+    // 「1通につき1回だけ押せる」ボタン（Lステップのタップ回数制限と同じ）。
+    // 同じ1通のどれかのボタンをすでに押していれば「すでに押されています！」と返して止める。
+    // 新しく送ったメッセージは番号が違うので、また押せる。
+    {
+      const { parseTapOnceData } = await import('../services/tap-once.js');
+      const once = parseTapOnceData(postbackData);
+      if (once) {
+        postbackData = once.data;
+        if (once.key) {
+          const claimed = await db
+            .prepare('INSERT OR IGNORE INTO flex_tap_once (friend_id, message_key, tapped_at) VALUES (?, ?, ?)')
+            .bind(friend.id, once.key, jstNow())
+            .run();
+          if (!claimed.meta.changes) {
+            try {
+              await lineClient.replyMessage(event.replyToken, [{ type: 'text', text: 'すでに押されています！' }]);
+            } catch (err) {
+              console.error('tap-once reply failed', err);
+            }
+            return;
+          }
+        }
+      }
+    }
 
     // postback の incoming 自体を messages_log に記録する。Rich Menu のタップで
     // 利用者が "コスト比較" などのアクションを起こした事実を chat 履歴で可視化する。

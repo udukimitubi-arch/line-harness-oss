@@ -422,9 +422,19 @@ async function executeAction(
       await removeTagFromFriend(db, friendId!, action.params.tagId);
       break;
 
-    case 'start_scenario':
-      await enrollFriendInScenario(db, friendId!, action.params.scenarioId);
+    case 'start_scenario': {
+      const enrollment = await enrollFriendInScenario(db, friendId!, action.params.scenarioId);
+      // 1通目が「すぐ」のシナリオは、定期実行（5分ごと）を待たずにその場で送る（Lステップと同じ）。
+      if (enrollment && lineAccessToken) {
+        try {
+          const { pushImmediateFirstStep } = await import('./immediate-first-step.js');
+          await pushImmediateFirstStep(db, friendId!, action.params.scenarioId, { defaultAccessToken: lineAccessToken }, { enrollment });
+        } catch (err) {
+          console.error('start_scenario immediate push failed (cron will deliver)', err);
+        }
+      }
       break;
+    }
 
     case 'send_message': {
       if (!lineAccessToken || !friendId) throw new Error('LINE account credentials are unavailable for this action');
