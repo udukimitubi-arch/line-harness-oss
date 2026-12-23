@@ -88,7 +88,8 @@
     "076_queue.sql",
     "077_api_line_sends.sql",
     "077_reminder_step_actions.sql",
-    "078_scenario_step_on_reach_scenario.sql"
+    "078_scenario_step_on_reach_scenario.sql",
+    "079_flex_tap_once.sql"
   ],
-  "migrationCount": 89
+  "migrationCount": 90
 }

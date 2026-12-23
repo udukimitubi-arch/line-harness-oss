@@ -1,3 +1,4 @@
+import { stampTapOnceKey } from './tap-once.js';
 import { parseMessageGroup, packMessageItems } from '@line-crm/shared';
 import { buildMessages, messagesToLogPayload } from './message-group.js';
 import { extractFlexAltText } from '../utils/flex-alt-text.js';
@@ -662,6 +663,9 @@ export function buildMessage(messageType: string, messageContent: string, altTex
       const contents = JSON.parse(messageContent);
       // Remove empty text nodes (from {{#if_ref}} conditional blocks)
       cleanEmptyNodes(contents);
+      // 「1通につき1回だけ押せる」ボタン（postback の data が once: で始まるもの）に、
+      // 送る1通ごとの番号を付ける。新しく送ったメッセージはまた押せる。
+      stampTapOnceKey(contents);
       // Extract first text element for altText (shown in notifications)
       return { type: 'flex', altText: altText || extractFlexAltText(contents), contents };
     } catch {
