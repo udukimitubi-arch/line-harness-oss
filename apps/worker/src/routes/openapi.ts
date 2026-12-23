@@ -647,6 +647,15 @@ const spec = {
         ],
         responses: { '201': { description: 'Enrolled' } },
       },
+      delete: {
+        tags: ['Scenarios'],
+        summary: 'シナリオ登録の終了（以後は配信しない）',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'friendId', in: 'path', required: true, schema: { type: 'string' } },
+        ],
+        responses: { '200': { description: 'Stopped' }, '404': { description: 'No active enrollment' } },
+      },
     },
     // ── Broadcasts ───────────────────────────────────────────────────────────
     '/api/broadcasts': {

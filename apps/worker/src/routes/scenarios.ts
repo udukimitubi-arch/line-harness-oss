@@ -15,7 +15,7 @@ import {
 } from '@line-crm/db';
 import { computeScenarioStats } from '../services/scenario-stats.js';
 import { SUPPORTED_CONDITION_TYPES, isSupportedConditionType } from '../services/step-delivery.js';
-import { resolveStepContent } from '@line-crm/db';
+import { jstNow, resolveStepContent } from '@line-crm/db';
 import type {
   Scenario as DbScenario,
   ScenarioWithStepCount as DbScenarioWithStepCount,
@@ -916,6 +916,31 @@ scenarios.post('/api/scenarios/:id/enroll/:friendId', async (c) => {
     return c.json({ success: true, data: serializeFriendScenario(enrollment) }, 201);
   } catch (err) {
     console.error('POST /api/scenarios/:id/enroll/:friendId error:', err);
+    return c.json({ success: false, error: 'Internal server error' }, 500);
+  }
+});
+
+// DELETE /api/scenarios/:id/enroll/:friendId — 友だちのシナリオ登録を終了する（以後は配信しない）。
+// 例：テストで登録された分を外す、間違って始めたシナリオを止める。記録は残し、状態を completed にする。
+scenarios.delete('/api/scenarios/:id/enroll/:friendId', async (c) => {
+  try {
+    const scenarioId = c.req.param('id');
+    const friendId = c.req.param('friendId');
+    const now = jstNow();
+    const result = await c.env.DB
+      .prepare(
+        `UPDATE friend_scenarios SET status = 'completed', next_delivery_at = NULL, updated_at = ?
+         WHERE scenario_id = ? AND friend_id = ? AND status != 'completed'`,
+      )
+      .bind(now, scenarioId, friendId)
+      .run();
+    const changed = result.meta.changes ?? 0;
+    if (changed === 0) {
+      return c.json({ success: false, error: 'No active enrollment for this friend' }, 404);
+    }
+    return c.json({ success: true, data: { stopped: changed } });
+  } catch (err) {
+    console.error('DELETE /api/scenarios/:id/enroll/:friendId error:', err);
     return c.json({ success: false, error: 'Internal server error' }, 500);
   }
 });

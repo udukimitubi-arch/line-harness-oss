@@ -254,12 +254,19 @@ async function processAutomations(
       (a) => !a.line_account_id || a.line_account_id === lineAccountId || (eventType !== 'tag_change' && !lineAccountId),
     );
 
+    // タグ条件（exclude_tag_ids / require_any_tag_ids）は、イベントが届いた時点の
+    // 友だちのタグで判定する。同じイベントで先に動いた自動ルールが付けたタグでは
+    // 判定を変えない（例：ボタンを1回目に押した時に付くタグで、同じタップの
+    // 「すでに押されています」の返信が動かないようにする）。
+    const needsTags = payload.friendId && automations.some((a) => /"(exclude_tag_ids|require_any_tag_ids)"/.test(a.conditions));
+    const friendTagIds = needsTags ? await loadFriendTagIds(db, payload.friendId!) : undefined;
+
     for (const automation of automations) {
       const conditions = JSON.parse(automation.conditions) as Record<string, unknown>;
       const actions = JSON.parse(automation.actions) as Array<{ type: string; params: Record<string, string> }>;
 
       // 条件チェック（簡易版: 条件が空なら常にマッチ）
-      if (!matchConditions(conditions, payload, eventType)) continue;
+      if (!matchConditions(conditions, payload, eventType, friendTagIds)) continue;
 
       // Idempotent dispatch: an automation already logged for this operation
       // has run to the end (its log row is written last) — do not run it again.
@@ -306,11 +313,26 @@ async function processAutomations(
   }
 }
 
+async function loadFriendTagIds(db: D1Database, friendId: string): Promise<Set<string>> {
+  const rows = await db
+    .prepare('SELECT tag_id FROM friend_tags WHERE friend_id = ?')
+    .bind(friendId)
+    .all<{ tag_id: string }>();
+  return new Set((rows.results ?? []).map((r) => r.tag_id));
+}
+
+function tagIdList(value: unknown): string[] | null {
+  if (value === undefined || value === null) return null;
+  const list = Array.isArray(value) ? value : [value];
+  return list.filter((v): v is string => typeof v === 'string' && v.length > 0);
+}
+
 /** 条件マッチング */
-function matchConditions(
+export function matchConditions(
   conditions: Record<string, unknown>,
   payload: EventPayload,
   eventType: string,
+  friendTagIds?: Set<string>,
 ): boolean {
   // 予約の「終了後」: 終了から何分後のルールか（既定30分）。条件が空でも見る。
   if (eventType === 'booking_ended') {
@@ -320,6 +342,16 @@ function matchConditions(
 
   // 条件が空 → 常にマッチ
   if (Object.keys(conditions).length === 0) return true;
+
+  // exclude_tag_ids：このどれかのタグを持つ友だちには動かない（例：1回だけ押せるボタン）
+  // require_any_tag_ids：このどれかのタグを持つ友だちにだけ動く（例：2回目以降の返信）
+  const excluded = tagIdList(conditions.exclude_tag_ids);
+  const required = tagIdList(conditions.require_any_tag_ids);
+  if (excluded || required) {
+    const tags = friendTagIds ?? new Set<string>();
+    if (excluded && excluded.some((id) => tags.has(id))) return false;
+    if (required && !required.some((id) => tags.has(id))) return false;
+  }
 
   // 予約のきっかけ: メニュー・担当者で絞る
   if (conditions.menu_id !== undefined && payload.eventData?.menuId !== conditions.menu_id) return false;
