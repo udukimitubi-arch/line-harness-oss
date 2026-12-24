@@ -3,6 +3,7 @@ import { LineClient } from '@line-crm/line-sdk';
 import {
   getLineAccounts,
   getLineAccountById,
+  getLineAccountByChannelId,
   createLineAccount,
   updateLineAccount,
   updateLineAccountFields,
@@ -919,6 +920,8 @@ lineAccounts.put('/api/line-accounts/:id', requireRole('owner'), async (c) => {
     const id = c.req.param('id')!;
     const body = await c.req.json<{
       name?: string;
+      /** 別のLINE公式アカウントに差し替えるとき（トークン・シークレットと一緒に送る） */
+      channelId?: string;
       channelAccessToken?: string;
       channelSecret?: string;
       loginChannelId?: string | null;
@@ -964,11 +967,23 @@ lineAccounts.put('/api/line-accounts/:id', requireRole('owner'), async (c) => {
       if (dupError) return c.json({ success: false, error: dupError }, 409);
     }
 
+    const channelId = typeof body.channelId === 'string' ? body.channelId.trim() : undefined;
+    if (channelId !== undefined) {
+      if (!/^\d+$/.test(channelId)) {
+        return c.json({ success: false, error: 'channelId must be digits' }, 400);
+      }
+      const other = await getLineAccountByChannelId(c.env.DB, channelId);
+      if (other && other.id !== id) {
+        return c.json({ success: false, error: 'channelId already registered' }, 409);
+      }
+    }
+
     // Two-step update because metadata (country/role) lives on a separate
     // helper from the credentials/name path. Skip whichever step has nothing
     // to do so we don't bump updated_at gratuitously.
     const credentialsTouched =
       body.name !== undefined ||
+      channelId !== undefined ||
       body.channelAccessToken !== undefined ||
       body.channelSecret !== undefined ||
       loginChannelId !== undefined ||
@@ -979,6 +994,7 @@ lineAccounts.put('/api/line-accounts/:id', requireRole('owner'), async (c) => {
     let updated = credentialsTouched
       ? await updateLineAccount(c.env.DB, id, {
           name: body.name,
+          channel_id: channelId,
           channel_access_token: body.channelAccessToken,
           channel_secret: body.channelSecret,
           login_channel_id: loginChannelId,
