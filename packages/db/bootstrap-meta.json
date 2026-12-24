@@ -90,7 +90,8 @@
     "077_reminder_step_actions.sql",
     "078_scenario_step_on_reach_scenario.sql",
     "079_flex_tap_once.sql",
-    "080_auto_reply_once.sql"
+    "080_auto_reply_once.sql",
+    "081_scenario_start_next_day_if_past.sql"
   ],
-  "migrationCount": 91
+  "migrationCount": 92
 }

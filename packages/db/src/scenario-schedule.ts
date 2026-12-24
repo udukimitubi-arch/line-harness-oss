@@ -2,6 +2,10 @@ import type { DeliveryMode } from './scenarios.js';
 
 export interface ScenarioRow {
   delivery_mode: DeliveryMode;
+  /** 1 = absolute_time で、開始時に最初の配信時刻を過ぎていたら全体を翌日にずらす (Lステップの開始ルール) */
+  start_next_day_if_past?: number | null;
+  /** シナリオの最初のステップ。start_next_day_if_past の判定に使う */
+  first_step?: StepRow | null;
 }
 
 export interface StepRow {
@@ -55,7 +59,15 @@ export function computeNextDeliveryAt(
       );
 
     case 'absolute_time': {
-      const target = addDays(context.enrolledAt, step.offset_days ?? 0);
+      let base = context.enrolledAt;
+      const first = scenario.first_step;
+      if (scenario.start_next_day_if_past && first) {
+        const firstTarget = addDays(context.enrolledAt, first.offset_days ?? 0);
+        const [fh, fm] = (first.delivery_time ?? '00:00').split(':').map(Number);
+        firstTarget.setHours(fh, fm, 0, 0);
+        if (firstTarget < context.enrolledAt) base = addDays(context.enrolledAt, 1);
+      }
+      const target = addDays(base, step.offset_days ?? 0);
       const [h, m] = (step.delivery_time ?? '00:00').split(':').map(Number);
       target.setHours(h, m, 0, 0);
       return target < context.now ? context.now : target;

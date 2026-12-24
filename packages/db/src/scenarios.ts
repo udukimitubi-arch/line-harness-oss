@@ -14,6 +14,7 @@ export interface Scenario {
   line_account_id: string | null;
   is_active: number;
   delivery_mode: DeliveryMode;
+  start_next_day_if_past?: number;
   created_at: string;
   updated_at: string;
 }
@@ -98,6 +99,7 @@ export interface CreateScenarioInput {
   triggerType: ScenarioTriggerType;
   triggerTagId?: string | null;
   deliveryMode?: DeliveryMode;
+  startNextDayIfPast?: boolean;
 }
 
 export async function createScenario(
@@ -109,8 +111,8 @@ export async function createScenario(
 
   await db
     .prepare(
-      `INSERT INTO scenarios (id, name, description, trigger_type, trigger_tag_id, is_active, delivery_mode, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+      `INSERT INTO scenarios (id, name, description, trigger_type, trigger_tag_id, is_active, delivery_mode, start_next_day_if_past, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
     )
     .bind(
       id,
@@ -119,6 +121,7 @@ export async function createScenario(
       input.triggerType,
       input.triggerTagId ?? null,
       input.deliveryMode ?? 'relative',
+      input.startNextDayIfPast ? 1 : 0,
       now,
       now,
     )
@@ -131,7 +134,7 @@ export async function createScenario(
 }
 
 export type UpdateScenarioInput = Partial<
-  Pick<Scenario, 'name' | 'description' | 'trigger_type' | 'trigger_tag_id' | 'is_active'>
+  Pick<Scenario, 'name' | 'description' | 'trigger_type' | 'trigger_tag_id' | 'is_active' | 'start_next_day_if_past'>
 >;
 
 export async function updateScenario(
@@ -162,6 +165,10 @@ export async function updateScenario(
   if (updates.is_active !== undefined) {
     fields.push('is_active = ?');
     values.push(updates.is_active);
+  }
+  if (updates.start_next_day_if_past !== undefined) {
+    fields.push('start_next_day_if_past = ?');
+    values.push(updates.start_next_day_if_past);
   }
 
   if (fields.length === 0) {
@@ -379,9 +386,9 @@ export async function enrollFriendInScenario(
 
   // delivery_mode を取得（migration 037 適用前の DB では 'relative' が DEFAULT で既に入っている）
   const scenarioRow = await db
-    .prepare(`SELECT delivery_mode FROM scenarios WHERE id = ?`)
+    .prepare(`SELECT delivery_mode, start_next_day_if_past FROM scenarios WHERE id = ?`)
     .bind(scenarioId)
-    .first<{ delivery_mode: DeliveryMode }>();
+    .first<{ delivery_mode: DeliveryMode; start_next_day_if_past?: number | null }>();
   if (!scenarioRow) return null;
 
   const firstStep = await db
@@ -418,7 +425,7 @@ export async function enrollFriendInScenario(
 
   const enrolledAtDate = new Date(Date.now() + 9 * 60 * 60_000);
   const nextDeliveryDate = computeNextDeliveryAt(
-    { delivery_mode: scenarioRow.delivery_mode },
+    { delivery_mode: scenarioRow.delivery_mode, start_next_day_if_past: scenarioRow.start_next_day_if_past, first_step: firstStep },
     firstStep,
     { enrolledAt: enrolledAtDate, previousDeliveredAt: enrolledAtDate, now: enrolledAtDate },
   );
