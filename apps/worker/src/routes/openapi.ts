@@ -637,6 +637,22 @@ const spec = {
         responses: { '200': { description: 'Deleted' } },
       },
     },
+    '/api/handling-marks': {
+      get: { tags: ['Chats'], summary: '対応マークの一覧', responses: { '200': { description: 'OK' } } },
+      post: { tags: ['Chats'], summary: '対応マークを作る（name, color, sortOrder）', responses: { '201': { description: 'Created' } } },
+    },
+    '/api/handling-marks/{id}': {
+      put: {
+        tags: ['Chats'], summary: '対応マークを変える',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { '200': { description: 'OK' } },
+      },
+      delete: {
+        tags: ['Chats'], summary: '対応マークを消す（付いていたチャットからは外れる）',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { '200': { description: 'OK' } },
+      },
+    },
     '/api/scenarios/{id}/enroll/{friendId}': {
       post: {
         tags: ['Scenarios'],

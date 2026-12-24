@@ -14,6 +14,14 @@ export interface AutoReply {
   is_active: number;
   /** 1 = 1人1回だけ反応する (Lステップの「1人1回のみ」) */
   only_once?: number;
+  /** 1 = どのキーワードの自動応答にも当てはまらないときだけ返す */
+  fallback?: number;
+  /** 応答する曜日（0=日〜6=土のカンマ区切り）。null はすべて */
+  weekdays?: string | null;
+  /** 1 = 曜日に当てはまらなくても祝日なら応答する */
+  include_holidays?: number;
+  /** 応答したときに付ける対応マーク */
+  set_mark_id?: string | null;
   created_at: string;
 }
 
@@ -54,6 +62,10 @@ export interface CreateAutoReplyInput {
   templateId?: string | null;
   lineAccountId?: string | null;
   onlyOnce?: boolean;
+  fallback?: boolean;
+  weekdays?: string | null;
+  includeHolidays?: boolean;
+  setMarkId?: string | null;
 }
 
 export async function createAutoReply(
@@ -67,8 +79,8 @@ export async function createAutoReply(
     .prepare(
       `INSERT INTO auto_replies
          (id, keyword, match_type, response_type, response_content,
-          template_id, line_account_id, is_active, only_once, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+          template_id, line_account_id, is_active, only_once, fallback, weekdays, include_holidays, set_mark_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       id,
@@ -79,6 +91,10 @@ export async function createAutoReply(
       input.templateId ?? null,
       input.lineAccountId ?? null,
       input.onlyOnce ? 1 : 0,
+      input.fallback ? 1 : 0,
+      input.weekdays ?? null,
+      input.includeHolidays ? 1 : 0,
+      input.setMarkId ?? null,
       now,
     )
     .run();
@@ -95,6 +111,10 @@ export interface UpdateAutoReplyInput {
   lineAccountId?: string | null;
   isActive?: boolean;
   onlyOnce?: boolean;
+  fallback?: boolean;
+  weekdays?: string | null;
+  includeHolidays?: boolean;
+  setMarkId?: string | null;
 }
 
 export async function updateAutoReply(
@@ -118,6 +138,10 @@ export async function updateAutoReply(
            line_account_id = ?,
            is_active = ?,
            only_once = ?,
+           fallback = ?,
+           weekdays = ?,
+           include_holidays = ?,
+           set_mark_id = ?,
            created_at = ?
        WHERE id = ?`,
     )
@@ -130,6 +154,10 @@ export async function updateAutoReply(
       'lineAccountId' in input ? (input.lineAccountId ?? null) : existing.line_account_id,
       'isActive' in input ? (input.isActive ? 1 : 0) : existing.is_active,
       'onlyOnce' in input ? (input.onlyOnce ? 1 : 0) : (existing.only_once ?? 0),
+      'fallback' in input ? (input.fallback ? 1 : 0) : (existing.fallback ?? 0),
+      'weekdays' in input ? (input.weekdays ?? null) : (existing.weekdays ?? null),
+      'includeHolidays' in input ? (input.includeHolidays ? 1 : 0) : (existing.include_holidays ?? 0),
+      'setMarkId' in input ? (input.setMarkId ?? null) : (existing.set_mark_id ?? null),
       existing.created_at,
       id,
     )
@@ -156,4 +184,18 @@ export async function claimAutoReplyOnce(
     .bind(friendId, autoReplyId, jstNow())
     .run();
   return (res.meta?.changes ?? 0) > 0;
+}
+
+/** 友だちのチャットに対応マークを付ける（チャット行がなければ作る）。 */
+export async function setChatMarkForFriend(db: D1Database, friendId: string, markId: string | null): Promise<void> {
+  const now = jstNow();
+  await db
+    .prepare(
+      `INSERT OR IGNORE INTO chats (id, friend_id, status, last_message_at, created_at, updated_at)
+       SELECT ?, ?, 'unread', ?, ?, ?
+       WHERE NOT EXISTS (SELECT 1 FROM chats WHERE friend_id = ?)`,
+    )
+    .bind(crypto.randomUUID(), friendId, now, now, now, friendId)
+    .run();
+  await db.prepare(`UPDATE chats SET mark_id = ?, updated_at = ? WHERE friend_id = ?`).bind(markId, now, friendId).run();
 }

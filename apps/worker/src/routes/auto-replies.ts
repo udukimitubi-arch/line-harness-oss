@@ -28,6 +28,10 @@ interface SerializedAutoReply {
   lineAccountId: string | null;
   isActive: boolean;
   onlyOnce: boolean;
+  fallback: boolean;
+  weekdays: string | null;
+  includeHolidays: boolean;
+  setMarkId: string | null;
   createdAt: string;
   effectiveAccounts?: EffectiveAccount[];
 }
@@ -43,6 +47,10 @@ function serializeAutoReply(row: DbAutoReply): SerializedAutoReply {
     lineAccountId: row.line_account_id,
     isActive: Boolean(row.is_active),
     onlyOnce: Boolean(row.only_once),
+    fallback: Boolean(row.fallback),
+    weekdays: row.weekdays ?? null,
+    includeHolidays: Boolean(row.include_holidays),
+    setMarkId: row.set_mark_id ?? null,
     createdAt: row.created_at,
   };
 }
@@ -160,8 +168,13 @@ autoReplies.post('/api/auto-replies', async (c) => {
       templateId?: string | null;
       lineAccountId?: string | null;
       onlyOnce?: boolean;
+      fallback?: boolean;
+      weekdays?: string | null;
+      includeHolidays?: boolean;
+      setMarkId?: string | null;
     }>();
 
+    if (!body.keyword && body.fallback) body.keyword = '*';
     if (!body.keyword) {
       return c.json({ success: false, error: 'keyword is required' }, 400);
     }
@@ -193,6 +206,10 @@ autoReplies.post('/api/auto-replies', async (c) => {
       templateId: body.templateId ?? null,
       lineAccountId: body.lineAccountId ?? null,
       onlyOnce: body.onlyOnce === true,
+      fallback: body.fallback === true,
+      weekdays: body.weekdays ?? null,
+      includeHolidays: body.includeHolidays === true,
+      setMarkId: body.setMarkId ?? null,
     });
 
     return c.json({ success: true, data: serializeAutoReply(item) }, 201);
@@ -215,6 +232,10 @@ autoReplies.put('/api/auto-replies/:id', async (c) => {
       lineAccountId?: string | null;
       isActive?: boolean;
       onlyOnce?: boolean;
+      fallback?: boolean;
+      weekdays?: string | null;
+      includeHolidays?: boolean;
+      setMarkId?: string | null;
     }>();
 
     const input: Record<string, unknown> = {};
@@ -226,6 +247,10 @@ autoReplies.put('/api/auto-replies/:id', async (c) => {
     if ('lineAccountId' in body) input.lineAccountId = body.lineAccountId;
     if (body.isActive !== undefined) input.isActive = body.isActive;
     if (body.onlyOnce !== undefined) input.onlyOnce = body.onlyOnce;
+    if (body.fallback !== undefined) input.fallback = body.fallback;
+    if ('weekdays' in body) input.weekdays = body.weekdays ?? null;
+    if (body.includeHolidays !== undefined) input.includeHolidays = body.includeHolidays;
+    if ('setMarkId' in body) input.setMarkId = body.setMarkId ?? null;
 
     // templateId が新たに set されて responseContent が来てない場合は template の
     // 現在値を inline snapshot として書き込む (ON DELETE SET NULL の fallback 用)。
