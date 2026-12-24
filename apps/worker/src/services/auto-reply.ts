@@ -125,7 +125,7 @@ export async function matchAndReply(
   // どのキーワードにも当てはまらないときだけ返すルール（テキスト受信のみ）。
   // 返信はするが、要対応のメッセージとして扱う（matched=false で未読にする）。
   let isFallback = false;
-  if (!rule && opts.inputKind !== 'postback') {
+  if (!rule && opts.inputKind !== 'postback' && !(await automationKeywordMatches(db, incomingText, lineAccountId))) {
     for (const r of autoReplies.results) {
       if (!r.fallback || !inReplySchedule(r, now)) continue;
       if (r.only_once) {
@@ -211,6 +211,33 @@ export function inReplySchedule(
   if (r.include_holidays) {
     const ymd = jst.toISOString().slice(0, 10);
     return isJapaneseHoliday(ymd);
+  }
+  return false;
+}
+
+/**
+ * キーワードで動く自動ルール（message_received の keyword / keyword_exact）に
+ * 当てはまるテキストか。当てはまるときは「キーワードに当てはまらないとき」の応答を出さない。
+ */
+async function automationKeywordMatches(db: D1Database, text: string, lineAccountId: string | null): Promise<boolean> {
+  try {
+    const rows = await db
+      .prepare(
+        `SELECT conditions FROM automations
+          WHERE is_active = 1 AND event_type = 'message_received'
+            AND (line_account_id IS NULL OR line_account_id = ?)`,
+      )
+      .bind(lineAccountId)
+      .all<{ conditions: string }>();
+    const t = text.trim();
+    for (const r of rows.results ?? []) {
+      let c: { keyword?: string; keyword_exact?: string } = {};
+      try { c = JSON.parse(r.conditions || '{}'); } catch { continue; }
+      if (c.keyword_exact && c.keyword_exact.trim() === t) return true;
+      if (c.keyword && t.includes(c.keyword)) return true;
+    }
+  } catch (err) {
+    console.error('auto-reply: automation keyword check failed', err);
   }
   return false;
 }
