@@ -167,7 +167,7 @@ CREATE TABLE IF NOT EXISTS auto_replies (
   line_account_id  TEXT DEFAULT NULL,
   is_active        INTEGER NOT NULL DEFAULT 1,
   created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours'))
-, only_once INTEGER NOT NULL DEFAULT 0);
+, only_once INTEGER NOT NULL DEFAULT 0, fallback INTEGER NOT NULL DEFAULT 0, weekdays TEXT, include_holidays INTEGER NOT NULL DEFAULT 0, set_mark_id TEXT);
 
 CREATE TABLE IF NOT EXISTS auto_reply_once (
   friend_id     TEXT NOT NULL,
@@ -363,7 +363,7 @@ CREATE TABLE IF NOT EXISTS chats (
   last_message_at TEXT,
   created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')),
   updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours'))
-, line_account_id TEXT);
+, line_account_id TEXT, mark_id TEXT);
 
 CREATE TABLE IF NOT EXISTS conversion_events (
   id                   TEXT PRIMARY KEY,
@@ -626,6 +626,15 @@ CREATE TABLE IF NOT EXISTS google_calendar_connections (
   last_error    TEXT,
   created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')),
   updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours'))
+);
+
+CREATE TABLE IF NOT EXISTS handling_marks (
+  id              TEXT PRIMARY KEY,
+  line_account_id TEXT,
+  name            TEXT NOT NULL,
+  color           TEXT NOT NULL DEFAULT '#5BC0DE',
+  sort_order      INTEGER NOT NULL DEFAULT 0,
+  created_at      TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS ig_link_token_uses (

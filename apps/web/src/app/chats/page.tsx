@@ -27,6 +27,7 @@ interface Chat {
   operatorId: string | null
   status: 'unread' | 'in_progress' | 'resolved'
   notes: string | null
+  markId?: string | null
   lastMessageAt: string | null
   lastMessageContent: string | null
   lastMessageDirection: 'incoming' | 'outgoing' | null
@@ -355,6 +356,14 @@ export default function ChatsPage() {
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null)
   const [selectedFriendId, setSelectedFriendId] = useState<string | null>(null)
   const [chatDetail, setChatDetail] = useState<ChatDetail | null>(null)
+  // 対応マーク（名前と色を自由に作れる）
+  const [marks, setMarks] = useState<{ id: string; name: string; color: string }[]>([])
+  useEffect(() => {
+    fetchApi<{ success: boolean; data: { id: string; name: string; color: string }[] }>('/api/handling-marks')
+      .then((r) => { if (r.success) setMarks(r.data) })
+      .catch(() => {})
+  }, [])
+  const markOf = (id: string | null | undefined) => marks.find((m) => m.id === id) ?? null
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const statusFilterRef = useRef<StatusFilter>('all')
   const unansweredOnlyRef = useRef(false)
@@ -783,6 +792,17 @@ export default function ChatsPage() {
     }
   }
 
+  const handleMarkUpdate = async (markId: string | null) => {
+    if (!selectedChatId) return
+    try {
+      await fetchApi(`/api/chats/${selectedChatId}`, { method: 'PUT', body: JSON.stringify({ markId }) })
+      loadChatDetail(selectedChatId)
+      loadChats()
+    } catch {
+      setError('対応マークの更新に失敗しました。')
+    }
+  }
+
   const handleStatusUpdate = async (newStatus: Chat['status']) => {
     if (!selectedChatId) return
     try {
@@ -924,6 +944,11 @@ export default function ChatsPage() {
                                 <span className="w-2 h-2 rounded-full bg-red-500 flex-shrink-0" aria-label="未読" />
                               )}
                               <p className="text-sm font-medium text-gray-900 truncate">{chat.friendName}</p>
+                              {markOf(chat.markId) && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded text-white flex-shrink-0" style={{ backgroundColor: markOf(chat.markId)!.color }}>
+                                  {markOf(chat.markId)!.name}
+                                </span>
+                              )}
                             </div>
                             <span className="text-[10px] text-gray-400 flex-shrink-0">{formatDatetime(chat.lastMessageAt)}</span>
                           </div>
@@ -1027,6 +1052,20 @@ export default function ChatsPage() {
                     >
                       次の未対応 →
                     </Button>
+                  )}
+                  {marks.length > 0 && (
+                    <select
+                      aria-label="対応マーク"
+                      className="text-xs border border-gray-300 rounded px-2 py-1 bg-white"
+                      style={markOf(chatDetail.markId) ? { borderColor: markOf(chatDetail.markId)!.color, color: markOf(chatDetail.markId)!.color } : undefined}
+                      value={chatDetail.markId ?? ''}
+                      onChange={(e) => handleMarkUpdate(e.target.value || null)}
+                    >
+                      <option value="">対応マークなし</option>
+                      {marks.map((m) => (
+                        <option key={m.id} value={m.id}>{m.name}</option>
+                      ))}
+                    </select>
                   )}
                   {chatDetail.status !== 'unread' && (
                     <Button type="button" size="sm" variant="destructive"

@@ -330,6 +330,7 @@ chats.get('/api/chats', async (c) => {
         c.operator_id,
         COALESCE(c.status, 'resolved') AS status,
         c.notes,
+        c.mark_id,
         COALESCE(rm.preview_at, d.last_message_at) AS last_message_at,
         rm.content AS last_message_content,
         rm.direction AS last_message_direction,
@@ -364,6 +365,7 @@ chats.get('/api/chats', async (c) => {
       operatorId: ch.operator_id,
       status: ch.status,
       notes: ch.notes,
+      markId: ch.mark_id ?? null,
       lastMessageAt: ch.last_message_at,
       lastMessageContent: ch.last_message_content || null,
       lastMessageDirection: ch.last_message_direction || null,
@@ -463,6 +465,7 @@ chats.get('/api/chats/:id', async (c) => {
         operatorId,
         status,
         notes,
+        markId: (chatRow as { mark_id?: string | null } | null)?.mark_id ?? null,
         lastMessageAt,
         createdAt,
         messages: (messages.results as Record<string, unknown>[]).map((m) => ({
@@ -497,20 +500,85 @@ chats.post('/api/chats', async (c) => {
   }
 });
 
+// ─── 対応マーク（名前と色を自由に作れる）────────────────────────────
+type MarkRow = { id: string; line_account_id: string | null; name: string; color: string; sort_order: number; created_at: string };
+const serializeMark = (m: MarkRow) => ({ id: m.id, lineAccountId: m.line_account_id, name: m.name, color: m.color, sortOrder: m.sort_order, createdAt: m.created_at });
+
+chats.get('/api/handling-marks', async (c) => {
+  try {
+    const accountId = c.req.query('accountId');
+    const rows = accountId
+      ? await c.env.DB.prepare(`SELECT * FROM handling_marks WHERE line_account_id IS NULL OR line_account_id = ? ORDER BY sort_order, created_at`).bind(accountId).all<MarkRow>()
+      : await c.env.DB.prepare(`SELECT * FROM handling_marks ORDER BY sort_order, created_at`).all<MarkRow>();
+    return c.json({ success: true, data: rows.results.map(serializeMark) });
+  } catch (err) {
+    console.error('GET /api/handling-marks error:', err);
+    return c.json({ success: false, error: 'Internal server error' }, 500);
+  }
+});
+
+chats.post('/api/handling-marks', async (c) => {
+  try {
+    const body = await c.req.json<{ name?: string; color?: string; sortOrder?: number; lineAccountId?: string | null }>();
+    if (!body.name?.trim()) return c.json({ success: false, error: 'name is required' }, 400);
+    const id = crypto.randomUUID();
+    await c.env.DB.prepare(`INSERT INTO handling_marks (id, line_account_id, name, color, sort_order, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+      .bind(id, body.lineAccountId ?? null, body.name.trim(), body.color ?? '#5BC0DE', body.sortOrder ?? 0, jstNow()).run();
+    const row = await c.env.DB.prepare(`SELECT * FROM handling_marks WHERE id = ?`).bind(id).first<MarkRow>();
+    return c.json({ success: true, data: serializeMark(row!) }, 201);
+  } catch (err) {
+    console.error('POST /api/handling-marks error:', err);
+    return c.json({ success: false, error: 'Internal server error' }, 500);
+  }
+});
+
+chats.put('/api/handling-marks/:id', async (c) => {
+  try {
+    const id = c.req.param('id');
+    const body = await c.req.json<{ name?: string; color?: string; sortOrder?: number }>();
+    const cur = await c.env.DB.prepare(`SELECT * FROM handling_marks WHERE id = ?`).bind(id).first<MarkRow>();
+    if (!cur) return c.json({ success: false, error: 'Not found' }, 404);
+    await c.env.DB.prepare(`UPDATE handling_marks SET name = ?, color = ?, sort_order = ? WHERE id = ?`)
+      .bind(body.name?.trim() || cur.name, body.color ?? cur.color, body.sortOrder ?? cur.sort_order, id).run();
+    const row = await c.env.DB.prepare(`SELECT * FROM handling_marks WHERE id = ?`).bind(id).first<MarkRow>();
+    return c.json({ success: true, data: serializeMark(row!) });
+  } catch (err) {
+    console.error('PUT /api/handling-marks/:id error:', err);
+    return c.json({ success: false, error: 'Internal server error' }, 500);
+  }
+});
+
+chats.delete('/api/handling-marks/:id', async (c) => {
+  try {
+    const id = c.req.param('id');
+    await c.env.DB.prepare(`UPDATE chats SET mark_id = NULL WHERE mark_id = ?`).bind(id).run();
+    await c.env.DB.prepare(`DELETE FROM handling_marks WHERE id = ?`).bind(id).run();
+    return c.json({ success: true, data: null });
+  } catch (err) {
+    console.error('DELETE /api/handling-marks/:id error:', err);
+    return c.json({ success: false, error: 'Internal server error' }, 500);
+  }
+});
+
 // チャットのアサイン/ステータス更新/ノート更新
 chats.put('/api/chats/:id', async (c) => {
   try {
     const id = c.req.param('id');
     const resolved = await resolveOrCreateChat(c.env.DB, id);
     if (!resolved) return c.json({ success: false, error: 'Not found' }, 404);
-    const body = await c.req.json<{ operatorId?: string | null; status?: string; notes?: string }>();
-    await updateChat(c.env.DB, resolved.id, body);
+    const body = await c.req.json<{ operatorId?: string | null; status?: string; notes?: string; markId?: string | null }>();
+    const { markId, ...rest } = body;
+    await updateChat(c.env.DB, resolved.id, rest);
+    if (markId !== undefined) {
+      await c.env.DB.prepare(`UPDATE chats SET mark_id = ?, updated_at = ? WHERE id = ?`)
+        .bind(markId, jstNow(), resolved.id).run();
+    }
     const updated = await getChatById(c.env.DB, resolved.id);
     if (!updated) return c.json({ success: false, error: 'Not found' }, 404);
     return c.json({
       success: true,
       // 公開 ID は friend_id に統一
-      data: { id: updated.friend_id, friendId: updated.friend_id, operatorId: updated.operator_id, status: updated.status, notes: updated.notes },
+      data: { id: updated.friend_id, friendId: updated.friend_id, operatorId: updated.operator_id, status: updated.status, notes: updated.notes, markId: (updated as { mark_id?: string | null }).mark_id ?? null },
     });
   } catch (err) {
     console.error('PUT /api/chats/:id error:', err);

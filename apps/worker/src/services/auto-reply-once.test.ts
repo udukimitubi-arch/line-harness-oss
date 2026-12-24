@@ -14,6 +14,7 @@ vi.mock('@line-crm/db', () => ({
   getLineAccountById: vi.fn(),
   getTemplateById: vi.fn(),
   claimAutoReplyOnce,
+  setChatMarkForFriend: vi.fn(),
 }));
 vi.mock('./event-bus.js', () => ({ logOutgoingMessage: vi.fn() }));
 vi.mock('./step-delivery.js', () => ({
@@ -65,5 +66,35 @@ describe('1人1回だけの自動応答', () => {
     await matchAndReply(d, {} as LineClient, friend, 'カタカナ', 't2', { lineAccountId: 'a1', replyMessage: reply });
     expect(reply).toHaveBeenCalledTimes(2);
     expect(claimAutoReplyOnce).not.toHaveBeenCalled();
+  });
+});
+
+describe('曜日・祝日指定と、キーワードに当てはまらないときの応答', () => {
+  const fb = (extra: Record<string, unknown>) => ({ ...row('fb', '休日です', 0), keyword: '*', fallback: 1, weekdays: '0,6', include_holidays: 1, set_mark_id: 'mark-1', ...extra });
+  const sat = new Date('2026-12-26T03:00:00Z'); // 土曜 12:00 JST
+  const wed = new Date('2026-12-23T03:00:00Z'); // 水曜
+  const holiday = new Date('2027-01-11T03:00:00Z'); // 成人の日（月曜）
+
+  test('土曜はどのキーワードにも当てはまらないメッセージに返し、未読扱いのまま', async () => {
+    const reply = vi.fn().mockResolvedValue(undefined);
+    const r = await matchAndReply(db([fb({})]), {} as LineClient, friend, 'こんにちは', 't', { lineAccountId: 'a1', replyMessage: reply, now: sat });
+    expect(reply).toHaveBeenCalledTimes(1);
+    expect(r.matched).toBe(false);
+    expect(r.replyTokenConsumed).toBe(true);
+  });
+  test('平日は返さない', async () => {
+    const reply = vi.fn().mockResolvedValue(undefined);
+    await matchAndReply(db([fb({})]), {} as LineClient, friend, 'こんにちは', 't', { lineAccountId: 'a1', replyMessage: reply, now: wed });
+    expect(reply).not.toHaveBeenCalled();
+  });
+  test('祝日は平日でも返す', async () => {
+    const reply = vi.fn().mockResolvedValue(undefined);
+    await matchAndReply(db([fb({})]), {} as LineClient, friend, 'こんにちは', 't', { lineAccountId: 'a1', replyMessage: reply, now: holiday });
+    expect(reply).toHaveBeenCalledTimes(1);
+  });
+  test('キーワードに当てはまれば、そちらを返す', async () => {
+    const reply = vi.fn().mockResolvedValue(undefined);
+    await matchAndReply(db([fb({}), row('k', 'キーワード返信', 0)]), {} as LineClient, friend, 'カタカナ', 't', { lineAccountId: 'a1', replyMessage: reply, now: sat });
+    expect(reply.mock.calls[0][1][0].text).toBe('キーワード返信');
   });
 });

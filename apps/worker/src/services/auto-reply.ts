@@ -1,5 +1,6 @@
 import type { LineClient, Message } from '@line-crm/line-sdk';
-import { claimAutoReplyOnce, getLineAccountById, getTemplateById } from '@line-crm/db';
+import { claimAutoReplyOnce, getLineAccountById, getTemplateById, setChatMarkForFriend } from '@line-crm/db';
+import { isJapaneseHoliday } from './jp-holidays.js';
 import type { AutoReply, Friend } from '@line-crm/db';
 import { logOutgoingMessage } from './event-bus.js';
 import { renderBroadcastMessageContent } from './render-message.js';
@@ -87,6 +88,8 @@ export async function matchAndReply(
     replyMessage?: AutoReplySender;
     /** Human message text is normalized; machine-defined postback data is opaque. */
     inputKind?: 'text' | 'postback';
+    /** テスト用：現在時刻 */
+    now?: Date;
   } = {},
 ): Promise<MatchAndReplyResult> {
   const { lineAccountId = null, workerUrl, liffUrl, logContext, replyMessage } = opts;
@@ -105,8 +108,12 @@ export async function matchAndReply(
 
   // 1人1回だけのルールは、この友だちがまだ使っていないものだけを候補にする。
   // 使い済みなら次にマッチするルールへ進む (Lステップの「1人1回のみ」相当)。
+  // 曜日・祝日の指定があるルールは、その日だけ候補にする。
+  const now = opts.now ?? new Date();
   let rule: AutoReply | undefined;
   for (const r of autoReplies.results) {
+    if (r.fallback) continue;
+    if (!inReplySchedule(r, now)) continue;
     if (!keywordMatches(r, incomingText, { normalizeText: opts.inputKind !== 'postback' })) continue;
     if (r.only_once) {
       const claimed = await claimAutoReplyOnce(db, friend.id, r.id);
@@ -115,8 +122,34 @@ export async function matchAndReply(
     rule = r;
     break;
   }
+  // どのキーワードにも当てはまらないときだけ返すルール（テキスト受信のみ）。
+  // 返信はするが、要対応のメッセージとして扱う（matched=false で未読にする）。
+  let isFallback = false;
+  if (!rule && opts.inputKind !== 'postback') {
+    for (const r of autoReplies.results) {
+      if (!r.fallback || !inReplySchedule(r, now)) continue;
+      if (r.only_once) {
+        const claimed = await claimAutoReplyOnce(db, friend.id, r.id);
+        if (!claimed) continue;
+      }
+      rule = r;
+      isFallback = true;
+      break;
+    }
+  }
   if (!rule) return { matched: false, replyTokenConsumed: false };
+  if (rule.set_mark_id) {
+    try {
+      await setChatMarkForFriend(db, friend.id, rule.set_mark_id);
+    } catch (err) {
+      console.error('auto-reply: set handling mark failed', err);
+    }
+  }
+  if (isFallback) {
+    if (rule.response_type === 'silent') return { matched: false, replyTokenConsumed: false };
+  }
   if (rule.response_type === 'silent') return { matched: true, replyTokenConsumed: false };
+  const matchedResult = !isFallback;
 
   let replyTokenConsumed = false;
   try {
@@ -163,5 +196,21 @@ export async function matchAndReply(
     console.error(`Failed to send auto-reply${logContext ? ` (${logContext})` : ''}`, err);
   }
 
-  return { matched: true, replyTokenConsumed };
+  return { matched: matchedResult, replyTokenConsumed };
+}
+
+/** 曜日・祝日の指定に今日が当てはまるか（日本時間で判定）。指定がなければ常に true。 */
+export function inReplySchedule(
+  r: Pick<AutoReply, 'weekdays' | 'include_holidays'>,
+  now: Date = new Date(),
+): boolean {
+  const days = (r.weekdays ?? '').split(',').map((x) => x.trim()).filter((x) => x !== '');
+  if (days.length === 0) return true;
+  const jst = new Date(now.getTime() + 9 * 60 * 60_000);
+  if (days.includes(String(jst.getUTCDay()))) return true;
+  if (r.include_holidays) {
+    const ymd = jst.toISOString().slice(0, 10);
+    return isJapaneseHoliday(ymd);
+  }
+  return false;
 }
