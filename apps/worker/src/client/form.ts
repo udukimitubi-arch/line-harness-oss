@@ -19,6 +19,7 @@ declare const liff: {
   getIDToken(): string | null;
   isInClient(): boolean;
   closeWindow(): void;
+  openWindow?(params: { url: string; external?: boolean }): void;
 };
 
 const UUID_STORAGE_KEY = 'lh_uuid';
@@ -117,9 +118,46 @@ const state: FormState = {
 let _replierPoolReady = false;
 
 function escapeHtml(str: string): string {
-  const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
+  return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/**
+ * 説明文・質問文の表示用。改行をそのまま改行で見せ、URL はタップで開けるリンクにする。
+ * （長い URL は画面からはみ出さないよう CSS で折り返す）
+ */
+export function formRichText(str: string): string {
+  const text = str.replace(/\\n/g, '\n');
+  const parts = text.split(/(https?:\/\/[^\s<>"'）」]+)/g);
+  return parts
+    .map((part, i) => {
+      if (i % 2 === 1) {
+        const url = escapeHtml(part);
+        return `<a class="form-link" href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`;
+      }
+      return escapeHtml(part);
+    })
+    .join('')
+    .replace(/\n/g, '<br>');
+}
+
+function openFormLink(url: string): void {
+  try {
+    if (typeof liff !== 'undefined' && liff.isInClient() && liff.openWindow) {
+      liff.openWindow({ url, external: false });
+      return;
+    }
+  } catch { /* fall through */ }
+  window.open(url, '_blank', 'noopener');
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('click', (e) => {
+    const a = (e.target as HTMLElement | null)?.closest?.('a.form-link') as HTMLAnchorElement | null;
+    if (!a) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openFormLink(a.href);
+  }, true);
 }
 
 function apiCall(path: string, options?: RequestInit): Promise<Response> {
@@ -219,7 +257,7 @@ function renderField(field: FormField): string {
   return `
     <div class="form-field">
       <label class="form-label" for="field-${escapeHtml(field.name)}">
-        ${escapeHtml(field.label)}${requiredMark}
+        ${formRichText(field.label)}${requiredMark}
       </label>
       ${inputHtml}
     </div>
@@ -236,13 +274,14 @@ function injectStyles(): void {
     .form-page { max-width: 480px; margin: 0 auto; padding: 16px; }
     .form-header { text-align: center; margin-bottom: 24px; }
     .form-header h1 { font-size: 20px; color: #333; margin-bottom: 8px; }
-    .form-description { font-size: 14px; color: #999; }
+    .form-description { font-size: 14px; color: #999; overflow-wrap: anywhere; word-break: break-word; }
+    .form-link { color: #06C755; text-decoration: underline; overflow-wrap: anywhere; word-break: break-all; }
     .form-profile { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 12px; }
     .form-profile img { width: 36px; height: 36px; border-radius: 50%; }
     .form-profile span { font-size: 14px; font-weight: 600; }
     .form-body { background: #fff; border-radius: 12px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
     .form-field { margin-bottom: 20px; }
-    .form-label { display: block; font-size: 14px; font-weight: 600; color: #333; margin-bottom: 6px; }
+    .form-label { display: block; font-size: 14px; font-weight: 600; color: #333; margin-bottom: 6px; overflow-wrap: anywhere; word-break: break-word; }
     .required-mark { color: #e53e3e; margin-left: 2px; }
     .form-input, .form-textarea, .form-select {
       width: 100%; padding: 12px; border: 1.5px solid #e0e0e0; border-radius: 8px;
@@ -439,7 +478,7 @@ function render(): void {
       <div class="form-page">
         <div class="form-header">
           <h1>${escapeHtml(formDef.name).replace(/\\n|\n/g, '<br>')}</h1>
-          ${formDef.description && !formDef.hasSubmitWebhook ? `<p class="form-description">${escapeHtml(formDef.description).replace(/\\n|\n/g, '<br>')}</p>` : ''}
+          ${formDef.description && !formDef.hasSubmitWebhook ? `<p class="form-description">${formRichText(formDef.description)}</p>` : ''}
           ${profileHtml}
         </div>
         <!-- Page 1: Survey -->
@@ -541,7 +580,7 @@ function render(): void {
       <div class="form-page">
         <div class="form-header">
           <h1>${escapeHtml(formDef.name).replace(/\\n|\n/g, '<br>')}</h1>
-          ${formDef.description && !formDef.hasSubmitWebhook ? `<p class="form-description">${escapeHtml(formDef.description).replace(/\\n|\n/g, '<br>')}</p>` : ''}
+          ${formDef.description && !formDef.hasSubmitWebhook ? `<p class="form-description">${formRichText(formDef.description)}</p>` : ''}
           ${profileHtml}
         </div>
         <form id="liff-form" class="form-body" novalidate>
