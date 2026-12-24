@@ -154,7 +154,7 @@ export async function pushImmediateFirstStep(
     const immediateSteps: typeof steps = [];
     for (const step of steps) {
       const scheduledAt = computeNextDeliveryAt(
-        { delivery_mode: scenarioRow.delivery_mode ?? 'relative' },
+        { delivery_mode: scenarioRow.delivery_mode ?? 'relative', start_next_day_if_past: scenarioRow.start_next_day_if_past, first_step: steps[0] ?? null },
         step,
         { enrolledAt: enrolledAtJst, previousDeliveredAt: enrolledAtJst, now: enrolledAtJst },
       );
@@ -206,7 +206,7 @@ export async function pushImmediateFirstStep(
       const nextStep = steps[steps.indexOf(firstStep) + 1];
       if (nextStep) {
         const next = computeNextDeliveryAt(
-          { delivery_mode: scenarioRow.delivery_mode ?? 'relative' },
+          { delivery_mode: scenarioRow.delivery_mode ?? 'relative', start_next_day_if_past: scenarioRow.start_next_day_if_past, first_step: steps[0] ?? null },
           nextStep,
           { enrolledAt: enrolledAtJst, previousDeliveredAt: enrolledAtJst, now: enrolledAtJst },
         );

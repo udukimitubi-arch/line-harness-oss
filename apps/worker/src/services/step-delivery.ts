@@ -268,9 +268,9 @@ async function processSingleDelivery(
   // Fetch scenario account together with delivery_mode. Account-bound
   // scenarios must use that account's friend identity and token.
   const scenarioRow = await db
-    .prepare(`SELECT delivery_mode, line_account_id FROM scenarios WHERE id = ?`)
+    .prepare(`SELECT delivery_mode, start_next_day_if_past, line_account_id FROM scenarios WHERE id = ?`)
     .bind(fs.scenario_id)
-    .first<{ delivery_mode: DeliveryMode; line_account_id: string | null }>();
+    .first<{ delivery_mode: DeliveryMode; start_next_day_if_past?: number | null; line_account_id: string | null }>();
   if (!scenarioRow) {
     await completeFriendScenario(db, fs.id);
     return false;
@@ -308,7 +308,7 @@ async function processSingleDelivery(
   const nowJstDate = new Date(Date.now() + 9 * 60 * 60_000);
   const nextDeliveryFor = (step: { delay_minutes: number; offset_days: number | null; offset_minutes: number | null; delivery_time: string | null }): Date =>
     computeNextDeliveryAt(
-      { delivery_mode: scenarioRow.delivery_mode },
+      { delivery_mode: scenarioRow.delivery_mode, start_next_day_if_past: scenarioRow.start_next_day_if_past, first_step: steps[0] ?? null },
       step,
       { enrolledAt: enrolledAtDate, previousDeliveredAt: nowJstDate, now: nowJstDate },
     );

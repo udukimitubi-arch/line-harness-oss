@@ -43,6 +43,7 @@ function serializeScenario(row: DbScenario) {
     lineAccountId: (row as { line_account_id?: string | null }).line_account_id ?? null,
     isActive: Boolean(row.is_active),
     deliveryMode: (row.delivery_mode ?? 'relative') as DeliveryMode,
+    startNextDayIfPast: Boolean(row.start_next_day_if_past),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -245,6 +246,7 @@ scenarios.post('/api/scenarios', async (c) => {
       isActive?: boolean;
       lineAccountId?: string | null;
       deliveryMode?: string;
+      startNextDayIfPast?: boolean;
     }>();
 
     if (!body.name || !body.triggerType) {
@@ -262,6 +264,7 @@ scenarios.post('/api/scenarios', async (c) => {
       triggerType: body.triggerType,
       triggerTagId: body.triggerTagId ?? null,
       deliveryMode: deliveryMode as DeliveryMode,
+      startNextDayIfPast: body.startNextDayIfPast === true,
     });
 
     // Save line_account_id if provided
@@ -294,6 +297,7 @@ scenarios.put('/api/scenarios/:id', async (c) => {
       triggerTagId?: string | null;
       isActive?: boolean;
       deliveryMode?: DeliveryMode;
+      startNextDayIfPast?: boolean;
     }>();
 
     if (body.deliveryMode !== undefined) {
@@ -306,6 +310,7 @@ scenarios.put('/api/scenarios/:id', async (c) => {
       trigger_type: body.triggerType,
       trigger_tag_id: body.triggerTagId,
       is_active: body.isActive !== undefined ? (body.isActive ? 1 : 0) : undefined,
+      start_next_day_if_past: body.startNextDayIfPast !== undefined ? (body.startNextDayIfPast ? 1 : 0) : undefined,
     });
 
     if (!updated) {
@@ -685,9 +690,9 @@ scenarios.get('/api/scenarios/:id/preview', async (c) => {
   try {
     const scenarioId = c.req.param('id');
     const scenarioRow = await c.env.DB
-      .prepare(`SELECT delivery_mode FROM scenarios WHERE id = ?`)
+      .prepare(`SELECT delivery_mode, start_next_day_if_past FROM scenarios WHERE id = ?`)
       .bind(scenarioId)
-      .first<{ delivery_mode: DeliveryMode }>();
+      .first<{ delivery_mode: DeliveryMode; start_next_day_if_past?: number | null }>();
     if (!scenarioRow) return c.json({ success: false, error: 'Scenario not found' }, 404);
 
     const stepsResult = await c.env.DB
@@ -737,7 +742,7 @@ scenarios.get('/api/scenarios/:id/preview', async (c) => {
     let prev = startAt;
     const timeline = resolvedSteps.map(({ step, resolved }) => {
       const at = computeNextDeliveryAt(
-        { delivery_mode: scenarioRow.delivery_mode },
+        { delivery_mode: scenarioRow.delivery_mode, start_next_day_if_past: scenarioRow.start_next_day_if_past, first_step: resolvedSteps[0]?.step ?? null },
         step,
         { enrolledAt: startAt, previousDeliveredAt: prev, now: startAt },
       );
