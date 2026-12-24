@@ -173,6 +173,7 @@ export type UpdateLineAccountInput = Partial<
   Pick<
     LineAccount,
     | 'name'
+    | 'channel_id'
     | 'channel_access_token'
     | 'channel_secret'
     | 'login_channel_id'
@@ -197,6 +198,10 @@ export async function updateLineAccount(
   if (updates.name !== undefined) {
     fields.push('name = ?');
     values.push(updates.name);
+  }
+  if (updates.channel_id !== undefined) {
+    fields.push('channel_id = ?');
+    values.push(updates.channel_id);
   }
   if (updates.channel_access_token !== undefined) {
     fields.push('channel_access_token = ?');
