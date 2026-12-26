@@ -44,4 +44,21 @@ describe('processReminderDeliveries variables', () => {
     const log = sqlite.prepare("SELECT content FROM messages_log WHERE source='reminder'").get() as { content: string };
     expect(log.content).toBe('テスト太郎様 10月27日(火) 10:00からです');
   });
+
+  it('adds the friend marker to tracked links when the worker URL is known', async () => {
+    const { db, sqlite } = sqliteD1();
+    sqlite.exec(schema);
+    const pushed: Array<{ messages: Array<{ text: string }> }> = [];
+    vi.spyOn(LineClient.prototype, 'request').mockImplementation(async function (_method, path, body) {
+      if (path.includes('/message/push')) pushed.push(body as never);
+      return { data: {}, headers: new Headers() };
+    });
+    sqlite.exec("INSERT INTO friends(id,line_user_id,display_name) VALUES('friend-1','line-friend-1','A')");
+    sqlite.exec("INSERT INTO reminders(id,name) VALUES('rem-1','r')");
+    sqlite.exec(`INSERT INTO reminder_steps(id,reminder_id,offset_minutes,message_type,message_content)
+      VALUES('step-1','rem-1',0,'text','https://worker.example.com/t/Ab3xY9k')`);
+    sqlite.exec("INSERT INTO friend_reminders(id,friend_id,reminder_id,target_date) VALUES('fr-1','friend-1','rem-1','2020-01-01T01:00:00.000Z')");
+    await processReminderDeliveries(db, new LineClient('synthetic-token'), 'https://worker.example.com');
+    expect(pushed[0].messages[0].text).toBe('https://worker.example.com/t/Ab3xY9k?f=friend-1');
+  });
 });

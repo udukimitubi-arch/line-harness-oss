@@ -1,7 +1,7 @@
 import { buildMessages } from './message-group.js';
 import { BroadcastDeliveryError, BROADCAST_RECORDING_ERROR, broadcastDeliveryFailure, isDefiniteLineRejection } from './broadcast-delivery-error.js';
 import { BroadcastSenderError, resolveBroadcastSender } from './broadcast-sender.js';
-import { extractFlexAltText } from '../utils/flex-alt-text.js';
+import { takeFlexAltText } from '../utils/flex-alt-text.js';
 import {
   getBroadcastById,
   getBroadcasts,
@@ -956,7 +956,8 @@ export function buildMessage(messageType: string, messageContent: string, altTex
   if (messageType === 'flex') {
     try {
       const contents = JSON.parse(messageContent);
-      return { type: 'flex', altText: altText || extractFlexAltText(contents), contents };
+      const ownAltText = takeFlexAltText(contents);
+      return { type: 'flex', altText: altText || ownAltText, contents };
     } catch {
       return { type: 'text', text: messageContent };
     }

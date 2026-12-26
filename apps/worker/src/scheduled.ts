@@ -217,7 +217,7 @@ export async function scheduled(
     () => processScheduledBroadcasts(env.DB, defaultLineClient, env.WORKER_URL, env),
     () => processStepDeliveries(env.DB, defaultLineClient, env.WORKER_URL, env),
   ]));
-  jobs.push(processReminderDeliveries(env.DB, defaultLineClient));
+  jobs.push(processReminderDeliveries(env.DB, defaultLineClient, env.WORKER_URL));
 
   // Mileage is an eventually-consistent projection. Reuse the existing
   // minute cron invocation, but drain only every five minutes and at most 100

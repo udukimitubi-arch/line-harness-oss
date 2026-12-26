@@ -312,6 +312,18 @@ describe('GET /t/:linkId — short codes', () => {
     expect(dbMocks.recordLinkClick).toHaveBeenCalledWith(env.DB, 'uuid-link-1', null);
   });
 
+  test('app-link destinations are identified first in LINE, but not in other browsers', async () => {
+    dbMocks.getTrackedLinkByIdOrShortCode.mockResolvedValue(makeLink({ original_url: 'https://youtu.be/abc' }));
+    const env = { DB: makeDb({}), LIFF_URL: 'https://liff.line.me/2009554425-4IMBmLQ9', WORKER_URL: 'https://worker.example.com' };
+    const inLine = await request(env, 'Mozilla/5.0 Safari Line/14.0.0');
+    expect(inLine.status).toBe(302);
+    expect(inLine.headers.get('location')).toContain('https://liff.line.me/');
+    const identified = await request(env, 'Mozilla/5.0 Safari Line/14.0.0', '/t/link-1?f=friend-1');
+    expect(identified.status).toBe(200);
+    const safari = await request(env, 'Mozilla/5.0 Safari/605.1.15');
+    expect(safari.status).toBe(200);
+  });
+
   test('LINE in-app LIFF round-trip keeps the same /t identifier', async () => {
     dbMocks.getTrackedLinkByIdOrShortCode.mockResolvedValue(
       makeLink({ id: 'uuid-link-1', short_code: 'Ab3xY9k', line_account_id: 'acc-1b' }),

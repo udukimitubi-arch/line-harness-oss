@@ -1,7 +1,7 @@
 import { stampTapOnceKey } from './tap-once.js';
 import { parseMessageGroup, packMessageItems } from '@line-crm/shared';
 import { buildMessages, messagesToLogPayload } from './message-group.js';
-import { extractFlexAltText } from '../utils/flex-alt-text.js';
+import { takeFlexAltText } from '../utils/flex-alt-text.js';
 import {
   getFriendScenariosDueForDelivery,
   getScenarioSteps,
@@ -667,7 +667,8 @@ export function buildMessage(messageType: string, messageContent: string, altTex
       // 送る1通ごとの番号を付ける。新しく送ったメッセージはまた押せる。
       stampTapOnceKey(contents);
       // Extract first text element for altText (shown in notifications)
-      return { type: 'flex', altText: altText || extractFlexAltText(contents), contents };
+      const ownAltText = takeFlexAltText(contents);
+      return { type: 'flex', altText: altText || ownAltText, contents };
     } catch {
       return { type: 'text', text: messageContent };
     }
