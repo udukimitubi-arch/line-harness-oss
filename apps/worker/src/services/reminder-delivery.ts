@@ -1,6 +1,6 @@
 import { buildMessages } from './message-group.js';
 import { expandVariables, resolveMetadata } from './step-delivery.js';
-import { extractFlexAltText } from '../utils/flex-alt-text.js';
+import { takeFlexAltText } from '../utils/flex-alt-text.js';
 
 /**
  * リマインダ配信処理 — cronトリガーで定期実行
@@ -120,7 +120,8 @@ function buildMessage(messageType: string, messageContent: string, altText?: str
   if (messageType === 'flex') {
     try {
       const contents = JSON.parse(messageContent);
-      return { type: 'flex', altText: altText || extractFlexAltText(contents), contents };
+      const ownAltText = takeFlexAltText(contents);
+      return { type: 'flex', altText: altText || ownAltText, contents };
     } catch {
       return { type: 'text', text: messageContent };
     }

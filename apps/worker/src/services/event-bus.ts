@@ -1,4 +1,4 @@
-import { extractFlexAltText } from '../utils/flex-alt-text.js';
+import { takeFlexAltText } from '../utils/flex-alt-text.js';
 
 /**
  * イベントバス — システム内イベントの発火と処理
@@ -472,7 +472,8 @@ async function executeAction(
       let logContent: string;
       if (resolvedType === 'flex') {
         const contents = JSON.parse(resolvedContent);
-        msg = { type: 'flex', altText: action.params.altText || extractFlexAltText(contents), contents };
+        const ownAltText = takeFlexAltText(contents);
+        msg = { type: 'flex', altText: action.params.altText || ownAltText, contents };
         logContent = JSON.stringify(contents);
       } else if (resolvedType === 'image') {
         // template に "originalContentUrl" / "previewImageUrl" を持つ JSON が入る前提。

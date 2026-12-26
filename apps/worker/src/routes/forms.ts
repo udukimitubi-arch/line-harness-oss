@@ -631,7 +631,7 @@ forms.post('/api/forms/:id/submit', async (c) => {
                   if (action.cancelOthers) {
                     const current = await getFriendReminders(db, friendId!);
                     for (const fr of current) {
-                      if (fr.status === 'active' && fr.reminder_id !== action.reminderId) await cancelFriendReminder(db, fr.id);
+                      if (fr.status === 'active') await cancelFriendReminder(db, fr.id);
                     }
                   }
                   await enrollFriendInReminder(db, { friendId: friendId!, reminderId: action.reminderId!, targetDate: action.targetDate! });

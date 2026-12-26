@@ -1,3 +1,20 @@
+/**
+ * 代替テキスト（通知欄・PC版の文字）を取り出す。
+ * flex の JSON の一番外側に "altText" が書いてあればそれを使い、LINE に送る前に取り除く。
+ * なければ最初の文字を使う（従来どおり）。
+ */
+export function takeFlexAltText(contents: unknown): string {
+  if (contents && typeof contents === 'object' && !Array.isArray(contents)) {
+    const node = contents as Record<string, unknown>;
+    if ('altText' in node) {
+      const own = node.altText;
+      delete node.altText;
+      if (typeof own === 'string' && own.trim()) return own.slice(0, 400);
+    }
+  }
+  return extractFlexAltText(contents);
+}
+
 /** Recursively find the first text element in a Flex Message for altText */
 export function extractFlexAltText(obj: unknown, depth = 0): string {
   if (depth > 10 || !obj || typeof obj !== 'object') return 'お知らせ';
