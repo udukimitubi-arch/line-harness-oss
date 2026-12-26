@@ -9,6 +9,8 @@ import {
 export interface TagAutomationDispatch {
   effects: Set<string>;
   events: Set<string>;
+  /** Worker の公開URL。1:1 で送る通の計測リンクに友だちの印（f=）を付けるのに使う。 */
+  workerUrl?: string;
 }
 
 export const MAX_TAG_CHANGES_PER_DISPATCH = 64;
@@ -21,8 +23,8 @@ export class TagAutomationCycleError extends Error {
   }
 }
 
-export function createTagAutomationDispatch(): TagAutomationDispatch {
-  return { effects: new Set(), events: new Set() };
+export function createTagAutomationDispatch(workerUrl?: string): TagAutomationDispatch {
+  return { effects: new Set(), events: new Set(), ...(workerUrl ? { workerUrl } : {}) };
 }
 
 export function tagChangeKey(friendId: string, tagId: string, action: string): string {

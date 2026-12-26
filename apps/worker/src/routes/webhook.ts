@@ -23,6 +23,7 @@ import { fireEvent } from '../services/event-bus.js';
 import { matchAndReply } from '../services/auto-reply.js';
 import { buildMessage } from '../services/step-delivery.js';
 import { pushImmediateFirstStep } from '../services/immediate-first-step.js';
+import { createTagAutomationDispatch } from '../services/tag-automation-context.js';
 import type { Env } from '../index.js';
 import { awardActivityMileage } from '../services/activity-mileage.js';
 import { replyViaHarnessProxy } from '../services/line-proxy-send.js';
@@ -468,7 +469,7 @@ async function handleEvent(
     // 流入経路が「アカウント共通の友だち追加時の動作を行わない」設定（run_account_friend_add_scenarios=0）
     // のときは、friend_add のオートメーション（友だち追加時の挨拶・タグ付与など）も行わない。
     if (runAccountScenarios) {
-      await fireEvent(db, 'friend_add', { friendId: friend.id, eventData: { displayName: friend.display_name } }, lineAccessToken, lineAccountId);
+      await fireEvent(db, 'friend_add', { friendId: friend.id, eventData: { displayName: friend.display_name } }, lineAccessToken, lineAccountId, createTagAutomationDispatch(workerUrl));
     }
     return;
   }
@@ -569,7 +570,7 @@ async function handleEvent(
       friendId: friend.id,
       eventData: { text: postbackData, matched: postbackMatched },
       replyToken: postbackReplyTokenConsumed ? undefined : event.replyToken,
-    }, lineAccessToken, lineAccountId);
+    }, lineAccessToken, lineAccountId, createTagAutomationDispatch(workerUrl));
 
     return;
   }
@@ -772,7 +773,7 @@ async function handleEvent(
       friendId: friend.id,
       eventData: { text: incomingText, matched },
       replyToken: replyTokenConsumed ? undefined : event.replyToken,
-    }, lineAccessToken, lineAccountId);
+    }, lineAccessToken, lineAccountId, createTagAutomationDispatch(workerUrl));
 
     return;
   }

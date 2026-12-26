@@ -1,5 +1,6 @@
 import { getFriendById, getMessageTemplateById } from '@line-crm/db';
 import type { Message } from '@line-crm/line-sdk';
+import { appendFriendToTrackedLinks } from './auto-track.js';
 import { buildMessages } from './message-group.js';
 import { buildMessage, expandVariables } from './step-delivery.js';
 
@@ -21,5 +22,7 @@ export async function buildRouteIntroMessages(
   const content = friend
     ? expandVariables(template.message_content, friend as Parameters<typeof expandVariables>[1], apiOrigin, template.message_type)
     : template.message_content;
-  return buildMessages(template.message_type, content, buildMessage);
+  // 1:1 の送信なので、/t/ の計測リンクに友だちの印（f=）を付ける。外部ブラウザで開いてもタグが付く。
+  const decorated = apiOrigin ? await appendFriendToTrackedLinks(db, content, apiOrigin, friendId) : content;
+  return buildMessages(template.message_type, decorated, buildMessage);
 }

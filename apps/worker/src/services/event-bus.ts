@@ -428,7 +428,11 @@ async function executeAction(
       if (enrollment && lineAccessToken) {
         try {
           const { pushImmediateFirstStep } = await import('./immediate-first-step.js');
-          await pushImmediateFirstStep(db, friendId!, action.params.scenarioId, { defaultAccessToken: lineAccessToken }, { enrollment });
+          await pushImmediateFirstStep(db, friendId!, action.params.scenarioId, {
+            defaultAccessToken: lineAccessToken,
+            // これが無いと計測リンクに f= が付かず、LINEの外で開いた人のタグが付かない。
+            workerUrl: dispatch.workerUrl,
+          }, { enrollment });
         } catch (err) {
           console.error('start_scenario immediate push failed (cron will deliver)', err);
         }
@@ -466,6 +470,12 @@ async function executeAction(
         const displayName = friend.display_name ?? '';
         const nameValue = resolvedType === 'flex' ? JSON.stringify(displayName).slice(1, -1) : displayName;
         resolvedContent = resolvedContent.replace(/\{\{name\}\}/g, () => nameValue);
+      }
+
+      // 1:1 の送信なので、/t/ の計測リンクに友だちの印（f=）を付ける（自動応答と同じ）。
+      if (dispatch.workerUrl) {
+        const { appendFriendToTrackedLinks } = await import('./auto-track.js');
+        resolvedContent = await appendFriendToTrackedLinks(db, resolvedContent, dispatch.workerUrl, friendId);
       }
 
       let msg: Message;

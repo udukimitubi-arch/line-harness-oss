@@ -449,6 +449,7 @@ describe('POST /webhook — postback events', () => {
       },
       'env-default-token',
       null,
+      expect.objectContaining({ workerUrl: expect.any(String) }),
     );
     expect(lineClientMocks.replyMessage).not.toHaveBeenCalled();
   });
@@ -543,6 +544,7 @@ describe('POST /webhook — postback events', () => {
       },
       'env-default-token',
       null,
+      expect.objectContaining({ workerUrl: expect.any(String) }),
     );
   });
 });
@@ -645,6 +647,7 @@ describe('POST /webhook — first-contact existing friends', () => {
       expect.objectContaining({ friendId: 'friend-1' }),
       'env-default-token',
       null,
+      expect.objectContaining({ workerUrl: expect.any(String) }),
     );
     expect(getScenarios).not.toHaveBeenCalled();
     expect(enrollFriendInScenario).not.toHaveBeenCalled();

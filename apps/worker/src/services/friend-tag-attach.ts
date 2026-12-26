@@ -35,7 +35,7 @@ export async function attachTagAndFireSideEffects(
   push?: ImmediatePushContext,
   options?: { lineAccountId?: string | null; dispatch?: TagAutomationDispatch },
 ): Promise<{ added: boolean }> {
-  const dispatch = options?.dispatch ?? createTagAutomationDispatch();
+  const dispatch = options?.dispatch ?? createTagAutomationDispatch(push?.workerUrl);
   const effectKey = tagChangeKey(friendId, tagId, 'add');
   assertTagChangeBudget(dispatch, effectKey);
   let eventAccountId = options?.lineAccountId;
