@@ -8,7 +8,6 @@ import {
   deleteForm,
   getFormSubmissions,
   createFormSubmission,
-  getFriendByLineUserId,
   getFriendById,
   getLineAccountById,
   jstNow,
@@ -17,6 +16,7 @@ import {
 import { enrollFriendInScenario, removeTagFromFriend } from '@line-crm/db';
 import { attachTagAndFireSideEffects } from '../services/friend-tag-attach.js';
 import { verifyCallerLineUserId } from '../services/liff-auth.js';
+import { getOrRegisterLiffFriend } from '../services/liff-friend-registration.js';
 import { pushViaHarnessProxy } from '../services/line-proxy-send.js';
 import { dispatchLineProxyLocally } from '../services/local-line-proxy.js';
 import type {
@@ -365,7 +365,7 @@ forms.post('/api/forms/:id/opened', async (c) => {
     // IDs are intentionally ignored.
     const lineUserId = await verifyCallerLineUserId(c.req.header('Authorization'), c.env);
     const friend = lineUserId
-      ? await getFriendByLineUserId(c.env.DB, lineUserId)
+      ? await getOrRegisterLiffFriend(c.env, lineUserId, c.req.header('Authorization'))
       : null;
 
     const now = jstNow();
@@ -395,7 +395,7 @@ forms.post('/api/forms/:id/partial', async (c) => {
       return c.json({ success: false, error: 'Unauthorized' }, 401);
     }
 
-    const friend = await getFriendByLineUserId(c.env.DB, lineUserId);
+    const friend = await getOrRegisterLiffFriend(c.env, lineUserId, c.req.header('Authorization'));
 
     if (!friend) {
       return c.json({ success: false, error: 'Friend not found' }, 404);
@@ -438,9 +438,15 @@ forms.post('/api/forms/:id/submit', async (c) => {
     if (!lineUserId) {
       return c.json({ success: false, error: 'Unauthorized' }, 401);
     }
-    const friend = await getFriendByLineUserId(c.env.DB, lineUserId);
+    const friend = await getOrRegisterLiffFriend(c.env, lineUserId, c.req.header('Authorization'));
     if (!friend) {
-      return c.json({ success: false, error: 'Friend not found' }, 404);
+      return c.json(
+        {
+          success: false,
+          error: '公式LINEの友だち追加を確認できませんでした。友だち追加（ブロック中の方は解除）をしてから、もう一度送信してください。',
+        },
+        404,
+      );
     }
     const friendId = friend.id;
     if(publicWebhookConfig(form).webhookGateId || (JSON.parse(form.fields || '[]') as Array<{name?:string}>).some(field=>field.name==='x_username'))return c.json({success:false,error:'この企画はLINE先行の参加方法に更新されています。参加リンクからお進みください。',code:'x_gate_migration_required'},409);

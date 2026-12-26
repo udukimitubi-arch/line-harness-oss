@@ -36,6 +36,11 @@ vi.mock('../services/liff-auth.js', () => ({
   verifyCallerLineUserId: mocks.verifyCallerLineUserId,
 }));
 
+vi.mock('../services/liff-friend-registration.js', () => ({
+  getOrRegisterLiffFriend: (env: { DB: D1Database }, lineUserId: string) =>
+    mocks.getFriendByLineUserId(env.DB, lineUserId),
+}));
+
 vi.mock('../services/friend-tag-attach.js', () => ({
   attachTagAndFireSideEffects: vi.fn(),
 }));
