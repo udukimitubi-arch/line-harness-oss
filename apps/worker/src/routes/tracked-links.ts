@@ -347,12 +347,13 @@ trackedLinks.get('/t/:linkId', async (c) => {
   const useAppRedirect = isAppLinkDomain(link.original_url);
 
   // If no user ID yet, check if this is LINE's in-app browser → redirect to LIFF for identification
-  // Skip LIFF redirect for app-link domains (they'll come from Safari via externalBrowser)
+  // アプリで開くドメイン（YouTube など）も、LINE 内のブラウザから来たときは先に本人を確かめる
+  // （リッチメニューのリンクには f= が付かず、確かめないとタグが付かない）。Safari/Chrome から来たときは従来どおり。
   //
   // LIFF はリンクを所有するアカウントのものを使う。グローバル env.LIFF_URL 固定だと
   // 他アカウントの友だちに①の同意画面が出る（未同意チャネルの LIFF に飛ぶため）。
   const isLineApp = /\bLine\b/i.test(ua);
-  if (!useAppRedirect && !lineUserId && !friendId && isLineApp) {
+  if (!lineUserId && !friendId && isLineApp) {
     let liffBase: string | null = null;
     const account = await resolveLinkAccount(c.env.DB, link);
     const liffId = (account?.liff_id as string | null | undefined) ?? null;

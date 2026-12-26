@@ -23,6 +23,7 @@ import { addJitter, sleep } from './stealth.js';
 export async function processReminderDeliveries(
   db: D1Database,
   lineClient: LineClient,
+  workerUrl?: string,
 ): Promise<void> {
   const now = jstNow();
   const dueReminders = await getDueReminderDeliveries(db, now);
@@ -57,7 +58,12 @@ export async function processReminderDeliveries(
       const friendForVars = { ...friend, metadata };
 
       for (const step of fr.steps) {
-        const content = expandVariables(step.message_content, friendForVars, undefined, step.message_type);
+        let content = expandVariables(step.message_content, friendForVars, undefined, step.message_type);
+        // 1:1 の送信なので、/t/ の計測リンクに友だちの印（f=）を付ける。
+        if (workerUrl) {
+          const { appendFriendToTrackedLinks } = await import('./auto-track.js');
+          content = await appendFriendToTrackedLinks(db, content, workerUrl, friend.id);
+        }
         const messages = buildMessages(step.message_type, content, buildMessage);
         await deliveryClient.pushMessage(friend.line_user_id, messages);
 

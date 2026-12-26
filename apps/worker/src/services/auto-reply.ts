@@ -172,6 +172,11 @@ export async function matchAndReply(
         { liffId },
       );
     }
+    // 1:1 の返信なので、/t/ の計測リンクに友だちの印（f=）を付ける。外部ブラウザで開いてもタグが付く。
+    if (workerUrl) {
+      const { appendFriendToTrackedLinks } = await import('./auto-track.js');
+      expandedContent = await appendFriendToTrackedLinks(db, expandedContent, workerUrl, friend.id);
+    }
     const replyMsg = buildMessage(resolved.messageType, expandedContent);
     if (replyMessage) {
       await replyMessage(replyToken, [replyMsg]);
