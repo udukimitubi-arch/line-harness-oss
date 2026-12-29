@@ -21,6 +21,7 @@
 import { initBooking } from './booking.js';
 import { initXGate } from './x-gate.js';
 import { initForm } from './form.js';
+import { ensureFriend } from './friend-gate.js';
 import { safeRedirectTarget } from '../lib/safe-redirect.js';
 
 declare const liff: {
@@ -722,6 +723,7 @@ async function main() {
     } else if (page === 'form') {
       const params = new URLSearchParams(window.location.search);
       const formId = params.get('id');
+      await ensureFriend(liff, BOT_BASIC_ID);
       await initForm(formId);
     } else if (!page) {
       await linkAndAddFlow();
