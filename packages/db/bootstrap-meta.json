@@ -92,7 +92,8 @@
     "079_flex_tap_once.sql",
     "080_auto_reply_once.sql",
     "081_scenario_start_next_day_if_past.sql",
-    "082_handling_marks_and_fallback_replies.sql"
+    "082_handling_marks_and_fallback_replies.sql",
+    "083_friend_add_taps.sql"
   ],
-  "migrationCount": 93
+  "migrationCount": 94
 }

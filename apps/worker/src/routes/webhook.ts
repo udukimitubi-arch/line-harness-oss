@@ -12,6 +12,9 @@ import {
   enrollFriendInScenario,
   upsertChatOnMessage,
   getLineAccounts,
+  getLineAccountById,
+  recordRefTracking,
+  takeFriendAddTap,
   jstNow,
   getEntryRouteByRefCode,
   recordSignatureFailure,
@@ -358,14 +361,10 @@ async function handleEvent(
 
     if(gateEnv && await handleXGateWebhook(gateEnv,{proxyDispatch,type:'follow',friendId:friend.id,lineAccountId,lineUserId:userId,replyToken:event.replyToken,sourceId:(event as any).webhookEventId ?? 'follow:'+userId+':'+event.timestamp}))return;
 
-    // 流入経路を通った人には、その経路の動作だけを行う。経路は LIFF から少し遅れて届くので、
-    // 分かるまで待ってから、あいさつなどの共通の動作をするか決める。
-    const { waitForReferralCode } = await import('../services/referral-wait.js');
-    const friendRefCode = await waitForReferralCode(
-      db,
-      friend as { id: string; ref_code?: string | null },
-      event.timestamp,
-    );
+    // 流入経路を通った人には、その経路の動作だけを行う。経路は「友だちになる前に最後に
+    // タップしたURL」で判断する。友だち追加より先に記録されているので、待たない。
+    const tappedRef = await takeFriendAddTap(db, userId, lineAccountId);
+    const friendRefCode = tappedRef ?? (friend as { ref_code?: string | null }).ref_code ?? null;
     const referralRoute: EntryRoute | null = friendRefCode
       ? await getEntryRouteByRefCode(db, friendRefCode)
       : null;
@@ -411,8 +410,32 @@ async function handleEvent(
       }
     }
 
+    // 最後にタップした経路の動作（記録・タグ・文・シナリオ）。
+    if (tappedRef && gateEnv) {
+      try {
+        await db
+          .prepare('UPDATE friends SET ref_code = ? WHERE id = ? AND ref_code IS NULL')
+          .bind(tappedRef, friend.id)
+          .run();
+        await recordRefTracking(db, {
+          refCode: tappedRef,
+          friendId: friend.id,
+          entryRouteId: referralRoute?.id ?? null,
+          sourceUrl: null,
+        });
+        const { applyRefAttribution } = await import('./liff.js');
+        const account = lineAccountId ? await getLineAccountById(db, lineAccountId) : null;
+        await applyRefAttribution({ env: gateEnv }, tappedRef, friend, userId, {
+          accountChannelId: account?.channel_id ?? null,
+          justAdded: true,
+        });
+      } catch (err) {
+        console.error('[follow] tapped route action failed', err);
+      }
+    }
+
     // Referral link side-effects (intro push + dedicated scenario)
-    if (referralRoute) {
+    if (referralRoute && !tappedRef) {
       // Intro push from referral link
       if (referralRoute.intro_template_id) {
         try {

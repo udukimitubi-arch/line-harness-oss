@@ -65,12 +65,12 @@ async function follow() {
   return worker.fetch(new Request('https://worker.example.com/webhook', { method: 'POST', body, headers: { 'X-Line-Signature': sig } }), env(), ctx);
 }
 
-const link = (ref: string) =>
+const link = (ref: string, extra: Record<string, unknown> = {}) =>
   worker.fetch(
     new Request('https://worker.example.com/api/liff/link', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ idToken: 'a.b.c', ref }),
+      body: JSON.stringify({ idToken: 'a.b.c', ref, ...extra }),
     }),
     env(),
     ctx,
@@ -89,9 +89,11 @@ beforeEach(() => {
   sql.pragma('foreign_keys = OFF');
   sql.exec(`
     INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, login_channel_id, is_active) VALUES ('acc', 'ch', 'A', 'token', '${SECRET}', 'login-a', 1);
-    INSERT INTO tags (id, name) VALUES ('t-route', '経路'), ('t-none', 'なし');
+    INSERT INTO tags (id, name) VALUES ('t-route', '経路'), ('t-none', 'なし'), ('t-ig', 'IG');
     INSERT INTO message_templates (id, name, message_type, message_content) VALUES ('tpl', '案内', 'text', 'イベント案内');
     INSERT INTO entry_routes (id, ref_code, name, tag_id, intro_template_id, run_account_friend_add_scenarios, is_active) VALUES ('r1', 'route-1', '移行', 't-route', 'tpl', 0, 1);
+    INSERT INTO message_templates (id, name, message_type, message_content) VALUES ('tpl3', '3択', 'text', '3択');
+    INSERT INTO entry_routes (id, ref_code, name, tag_id, intro_template_id, run_account_friend_add_scenarios, intro_new_friends_only, is_active) VALUES ('r2', 'normal', 'Instagram', 't-ig', 'tpl3', 0, 1, 1);
     INSERT INTO automations (id, name, event_type, conditions, actions, is_active) VALUES ('au', 'あいさつ', 'friend_add', '{}',
       '[{"type":"add_tag","params":{"tagId":"t-none"}},{"type":"send_message","params":{"messageType":"text","content":"3択あいさつ"}}]', 1);
   `);
@@ -111,45 +113,89 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-describe('流入経路を通った人には、経路の動作だけを行う', () => {
-  it('経路が友だち追加の3秒後に届いても、経路の文だけを1回送り、チャットに残す', async () => {
-    await follow();
-    await new Promise((r) => setTimeout(r, 3000));
-    expect((await link('route-1')).status).toBe(200);
-    await settle();
+/** 友だちでない人がURLをタップし、友だち追加し、画面に戻るまで。 */
+async function tapThenAdd(...refs: string[]) {
+  isLineFriend = false;
+  for (const ref of refs) await link(ref, { isFriend: false });
+  isLineFriend = true;
+  await follow();
+  await settle();
+  await link(refs[refs.length - 1], { afterAdd: true });
+  await settle();
+}
+
+describe('流入経路は、最後にタップしたURLで判断する', () => {
+  it('移行のURLから友だち追加：案内とタグだけが1回。待たずに送り、チャットに残す', async () => {
+    const started = Date.now();
+    await tapThenAdd('route-1');
+    expect(Date.now() - started).toBeLessThan(1000);
     expect(pushed).toEqual(['イベント案内']);
     expect(tags()).toEqual(['経路']);
     expect(chat()).toEqual(['イベント案内']);
-  }, 30_000);
+    expect(sql.prepare('SELECT COUNT(*) AS n FROM ref_tracking').get()).toEqual({ n: 1 });
+    expect(sql.prepare('SELECT ref_code FROM friends').get()).toEqual({ ref_code: 'route-1' });
+  });
 
-  it('経路がすぐに届いたときも、二重に送らない', async () => {
-    await follow();
-    await new Promise((r) => setTimeout(r, 100));
-    await link('route-1');
-    await settle();
+  it('普通のURLから友だち追加：3択とその経路のタグだけが1回', async () => {
+    await tapThenAdd('normal');
+    expect(pushed).toEqual(['3択']);
+    expect(tags()).toEqual(['IG']);
+  });
+
+  it('2つのURLをタップした人は、最後のURLで判断する', async () => {
+    await tapThenAdd('normal', 'route-1');
     expect(pushed).toEqual(['イベント案内']);
     expect(tags()).toEqual(['経路']);
-  }, 30_000);
+  });
 
-  it('前から友だちで LINE Harness に登録がない人も、登録して経路の文を送る', async () => {
-    expect((await link('route-1')).status).toBe(200);
+  it('URLを通らない人：友だち追加時の共通のあいさつだけを、待たずに送る', async () => {
+    const started = Date.now();
+    await follow();
+    await settle();
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(pushed).toEqual(['3択あいさつ']);
+    expect(tags()).toEqual(['なし']);
+  });
+
+  it('前からの友だちが普通のURLをタップ：タグだけ付き、3択は送らない', async () => {
+    expect((await link('normal', { isFriend: true })).status).toBe(200);
+    await settle();
+    expect(pushed).toEqual([]);
+    expect(tags()).toEqual(['IG']);
+  });
+
+  it('前からの友だちが移行のURLをタップ：案内を送る', async () => {
+    expect((await link('route-1', { isFriend: true })).status).toBe(200);
     await settle();
     expect(pushed).toEqual(['イベント案内']);
     expect(tags()).toEqual(['経路']);
     expect(chat()).toEqual(['イベント案内']);
   });
 
-  it('友だちでない人は登録せず、何も送らない', async () => {
+  it('ブロックしていた人がURLから戻ってきたときも、経路の動作だけ', async () => {
+    await tapThenAdd('normal');
+    sql.exec("UPDATE friends SET is_following = 0; UPDATE messages_log SET created_at = '2026-01-01T00:00:00.000+09:00'");
+    pushed = [];
+    await tapThenAdd('route-1');
+    expect(pushed).toEqual(['イベント案内']);
+  });
+
+  it('タップしただけで友だち追加しない人には、何も送らず登録もしない', async () => {
     isLineFriend = false;
-    expect((await link('route-1')).status).toBe(404);
+    await link('route-1', { isFriend: false });
+    await settle();
     expect(pushed).toEqual([]);
     expect(sql.prepare('SELECT COUNT(*) AS n FROM friends').get()).toEqual({ n: 0 });
   });
 
-  it('経路を通っていない人には、友だち追加時の共通の動作だけを行う', async () => {
+  it('同じ友だち追加の通知が2回来ても、1回だけ送る', async () => {
+    isLineFriend = false;
+    await link('route-1', { isFriend: false });
+    isLineFriend = true;
     await follow();
     await settle();
-    expect(pushed).toEqual(['3択あいさつ']);
-    expect(tags()).toEqual(['なし']);
-  }, 30_000);
+    await follow();
+    await settle();
+    expect(pushed).toEqual(['イベント案内']);
+  });
 });
