@@ -29,6 +29,7 @@ import {
   jstNow,
 } from '@line-crm/db';
 import { buildIntroMessage } from '../services/intro-message.js';
+import { getOrRegisterLiffFriend } from '../services/liff-friend-registration.js';
 import { attachTagAndFireSideEffects } from '../services/friend-tag-attach.js';
 import { pushImmediateFirstStep } from '../services/immediate-first-step.js';
 import { notifyAffiliateFriendAdd } from '../services/affiliate-notifier.js';
@@ -294,12 +295,17 @@ async function applyRefAttribution(
             ? await getLineAccountById(db, current.line_account_id)
             : null;
         if (account?.channel_access_token?.trim()) accessToken = account.channel_access_token;
-        const { buildRouteIntroMessages } = await import('../services/route-intro.js');
-        const messages = await buildRouteIntroMessages(db, route.intro_template_id, friend.id, c.env.WORKER_URL);
-        if (messages && accessToken) {
+        if (accessToken) {
+          const { sendRouteIntro } = await import('../services/route-intro.js');
           const { LineClient } = await import('@line-crm/line-sdk');
-          await new LineClient(accessToken).pushMessage(lineUserId, messages);
-          console.log(`[ref] route intro push sent to existing friend route=${route.id} count=${messages.length}`);
+          const sent = await sendRouteIntro(db, new LineClient(accessToken), {
+            templateId: route.intro_template_id,
+            friendId: friend.id,
+            lineUserId,
+            lineAccountId: account?.id ?? current.line_account_id,
+            apiOrigin: c.env.WORKER_URL,
+          });
+          console.log(`[ref] route intro route=${route.id} sent=${sent}`);
         }
       }
     } catch (err) {
@@ -1285,9 +1291,12 @@ liffRoutes.post('/api/liff/link', async (c) => {
     const matchedAccount = matchedLoginChannelId
       ? dbAccounts.find((a) => a.login_channel_id === matchedLoginChannelId) ?? null
       : null;
-    const friend = await getFriendByLineUserIdForAccount(
-      db, lineUserId, matchedAccount?.id ?? null,
-    );
+    // LINE Harness をつなぐ前からの友だちは friends に行が無い。友だちと確認できた人は
+    // ここで登録し、流入経路の動作（文・タグ・シナリオ）を受け取れるようにする。
+    // 友だちでない人は LINE がプロフィールを返さないので、これまで通り 404。
+    const friend =
+      (await getFriendByLineUserIdForAccount(db, lineUserId, matchedAccount?.id ?? null)) ??
+      (await getOrRegisterLiffFriend(c.env, lineUserId, `Bearer ${body.idToken}`));
     if (!friend) {
       return c.json({ success: false, error: 'Friend not found' }, 404);
     }

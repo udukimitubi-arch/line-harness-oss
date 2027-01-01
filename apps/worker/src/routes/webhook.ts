@@ -358,25 +358,14 @@ async function handleEvent(
 
     if(gateEnv && await handleXGateWebhook(gateEnv,{proxyDispatch,type:'follow',friendId:friend.id,lineAccountId,lineUserId:userId,replyToken:event.replyToken,sourceId:(event as any).webhookEventId ?? 'follow:'+userId+':'+event.timestamp}))return;
 
-    // Resolve referral link (entry_route) for this friend.
-    // /auth/callback (OAuth path) writes friends.ref_code in parallel with
-    // this follow webhook, so the field can briefly be NULL when LINE
-    // delivers the event. Retry a few times (~1s total) before giving up,
-    // otherwise override mode and intro pushes silently fall back to the
-    // account default whenever the webhook wins the race.
-    const { getFriendById } = await import('@line-crm/db');
-    let friendRefCode = (friend as { ref_code?: string | null }).ref_code ?? null;
-    if (!friendRefCode) {
-      for (let attempt = 0; attempt < 5; attempt++) {
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        const refreshed = await getFriendById(db, friend.id);
-        const refreshedRef = (refreshed as { ref_code?: string | null } | null)?.ref_code ?? null;
-        if (refreshedRef) {
-          friendRefCode = refreshedRef;
-          break;
-        }
-      }
-    }
+    // 流入経路を通った人には、その経路の動作だけを行う。経路は LIFF から少し遅れて届くので、
+    // 分かるまで待ってから、あいさつなどの共通の動作をするか決める。
+    const { waitForReferralCode } = await import('../services/referral-wait.js');
+    const friendRefCode = await waitForReferralCode(
+      db,
+      friend as { id: string; ref_code?: string | null },
+      event.timestamp,
+    );
     const referralRoute: EntryRoute | null = friendRefCode
       ? await getEntryRouteByRefCode(db, friendRefCode)
       : null;
@@ -428,13 +417,16 @@ async function handleEvent(
       if (referralRoute.intro_template_id) {
         try {
           // 複数メッセージ（メッセージグループ・最大5通）のテンプレートも、そのまま全部送る。
-          // {{name}}・{{metadata.KEY}} などの差し込みも友だちごとに展開する。
-          const { buildRouteIntroMessages } = await import('../services/route-intro.js');
-          const introMessages = await buildRouteIntroMessages(db, referralRoute.intro_template_id, friend.id, workerUrl);
-          if (introMessages) {
-            await lineClient.pushMessage(userId, introMessages);
-            console.log(`[follow] referral intro push sent route=${referralRoute.id} count=${introMessages.length}`);
-          }
+          // 送った文はチャットに残す。/api/liff/link が先に送っていれば、ここでは送らない。
+          const { sendRouteIntro } = await import('../services/route-intro.js');
+          const sent = await sendRouteIntro(db, lineClient, {
+            templateId: referralRoute.intro_template_id,
+            friendId: friend.id,
+            lineUserId: userId,
+            lineAccountId,
+            apiOrigin: workerUrl,
+          });
+          console.log(`[follow] referral intro route=${referralRoute.id} sent=${sent}`);
         } catch (err) {
           console.error('[follow] referral intro push failed', err);
         }
