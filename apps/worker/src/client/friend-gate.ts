@@ -6,6 +6,9 @@
  */
 interface GateLiff {
   getFriendship(): Promise<{ friendFlag: boolean }>;
+  isInClient?(): boolean;
+  /** LIFF v2.28.0 以降。この画面の上に友だち追加の確認を出す。 */
+  requestFriendship?(): Promise<void>;
 }
 
 const POLL_MS = 2000;
@@ -65,5 +68,11 @@ export async function ensureFriend(
     const timer = setInterval(onVisible, POLL_MS);
     doc.addEventListener('visibilitychange', onVisible);
     container.querySelector('#friendGateNext')!.addEventListener('click', () => void check(true));
+
+    // 画面を移らずに追加できる確認を先に出す。使えない環境や「追加しない」を選んだ人には、
+    // 上のボタンが残る。
+    if (liff.isInClient?.() && typeof liff.requestFriendship === 'function') {
+      liff.requestFriendship().then(() => check()).catch(() => {});
+    }
   });
 }
