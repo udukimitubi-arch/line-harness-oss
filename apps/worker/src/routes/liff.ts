@@ -11,6 +11,7 @@ import {
   upsertFriend,
   getEntryRouteByRefCode,
   recordRefTracking,
+  saveFriendAddTap,
   addTagToFriend,
   getLineAccountByChannelId,
   getLineAccountById,
@@ -212,12 +213,15 @@ async function saveIgAccountMeta(
 // LINE account context when `friend.line_account_id` may not yet be wired
 // up by the follow webhook. Without it the helper would fall back to the
 // default env token and push to the wrong bot for non-default accounts.
-async function applyRefAttribution(
-  c: Context<Env>,
+//
+// `justAdded` marks a call for a person who has just become a friend (follow
+// webhook / first OAuth). Routes with intro_new_friends_only send only then.
+export async function applyRefAttribution(
+  c: { env: Env['Bindings'] },
   ref: string,
   friend: { id: string; line_account_id?: string | null },
   lineUserId: string,
-  options?: { accountChannelId?: string | null; isNewFriend?: boolean },
+  options?: { accountChannelId?: string | null; isNewFriend?: boolean; justAdded?: boolean },
 ): Promise<void> {
   if (!ref || ref.startsWith('xh:')) return;
   // Reserved product refs (e.g. 'dashboard') are provenance markers, never
@@ -277,11 +281,10 @@ async function applyRefAttribution(
     }
   }
 
-  // 流入経路の「追加直後に送るテンプレート」を、すでに友だちの人にも送る。
-  // 新しく友だちになる人には follow webhook が送るので、ここでは送らない
-  // （isNewFriend、または今まだフォロー中でない＝これから追加・再追加する人）。
-  // 例：決済完了後のリダイレクト用の経路は、ほとんどが既存の友だちが通る。
-  if (route?.intro_template_id && !options?.isNewFriend) {
+  // 流入経路の「追加直後に送るテンプレート」を送る。同じ文は sendRouteIntro が1回にまとめる。
+  // 「新しい友だちだけ」の経路では、前からの友だちがタップしても送らない。
+  // 例：決済完了後のリダイレクト用の経路は、ほとんどが既存の友だちが通るので、誰にでも送る。
+  if (route?.intro_template_id && (route.intro_new_friends_only !== 1 || options?.justAdded)) {
     try {
       const current = await db
         .prepare('SELECT is_following, line_account_id FROM friends WHERE id = ?')
@@ -929,6 +932,7 @@ liffRoutes.get('/auth/callback', async (c) => {
       await applyRefAttribution(c, ref, friend, lineUserId, {
         accountChannelId: accountParam || null,
         isNewFriend,
+        justAdded: isNewFriend,
       });
     }
 
@@ -1247,6 +1251,10 @@ liffRoutes.post('/api/liff/link', async (c) => {
       igt?: string;
       iga?: string;
       igan?: string;
+      /** 友だち追加の直後の再送。経路の動作は follow webhook が行うので、ここでは行わない。 */
+      afterAdd?: boolean;
+      /** LIFF で確かめた友だち状態。false なら、まだ友だちでない人として扱う。 */
+      isFriend?: boolean;
     }>();
 
     if (!body.idToken) {
@@ -1296,10 +1304,21 @@ liffRoutes.post('/api/liff/link', async (c) => {
     // 友だちでない人は LINE がプロフィールを返さないので、これまで通り 404。
     const friend =
       (await getFriendByLineUserIdForAccount(db, lineUserId, matchedAccount?.id ?? null)) ??
-      (await getOrRegisterLiffFriend(c.env, lineUserId, `Bearer ${body.idToken}`));
+      (body.isFriend === false
+        ? null
+        : await getOrRegisterLiffFriend(c.env, lineUserId, `Bearer ${body.idToken}`));
+    // まだ友だちでない人：最後にタップした経路を記録しておく。友だち追加の通知が来たときに、
+    // follow webhook がこの記録で経路を判断する（待ち時間なし）。
+    const campaignRef =
+      body.ref && !body.ref.startsWith('xh:') && !isReservedRef(body.ref) ? body.ref : null;
+    const notFriendYet = !friend || friend.is_following === 0 || body.isFriend === false;
+    if (notFriendYet && campaignRef && !body.afterAdd) {
+      await saveFriendAddTap(db, lineUserId, matchedAccount?.id ?? friend?.line_account_id ?? null, campaignRef);
+    }
     if (!friend) {
       return c.json({ success: false, error: 'Friend not found' }, 404);
     }
+    if (campaignRef && (notFriendYet || body.afterAdd)) body.ref = undefined;
 
     let linkedUserId = (friend as unknown as Record<string, unknown>).user_id as string | null;
     if (body.crossAccountToken) {

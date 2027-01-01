@@ -24,6 +24,7 @@ function serialize(row: EntryRoute) {
     poolId: row.pool_id,
     introTemplateId: row.intro_template_id,
     runAccountFriendAddScenarios: row.run_account_friend_add_scenarios === 1,
+    introNewFriendsOnly: row.intro_new_friends_only === 1,
     isActive: row.is_active === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -70,6 +71,7 @@ entryRoutes.post('/api/entry-routes', async (c) => {
       poolId?: string | null;
       introTemplateId?: string | null;
       runAccountFriendAddScenarios?: boolean;
+      introNewFriendsOnly?: boolean;
       isActive?: boolean;
     }>();
     if (!body.refCode || !body.name) {
@@ -100,6 +102,7 @@ entryRoutes.patch('/api/entry-routes/:id', async (c) => {
         poolId: string | null;
         introTemplateId: string | null;
         runAccountFriendAddScenarios: boolean;
+        introNewFriendsOnly: boolean;
         isActive: boolean;
       }>
     >();

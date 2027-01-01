@@ -416,7 +416,7 @@ CREATE TABLE IF NOT EXISTS entry_routes (
   is_active   INTEGER NOT NULL DEFAULT 1,
   created_at  TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
-, pool_id TEXT REFERENCES traffic_pools (id) ON DELETE SET NULL, intro_template_id TEXT REFERENCES message_templates (id) ON DELETE SET NULL, run_account_friend_add_scenarios INTEGER NOT NULL DEFAULT 1);
+, pool_id TEXT REFERENCES traffic_pools (id) ON DELETE SET NULL, intro_template_id TEXT REFERENCES message_templates (id) ON DELETE SET NULL, run_account_friend_add_scenarios INTEGER NOT NULL DEFAULT 1, intro_new_friends_only INTEGER NOT NULL DEFAULT 0);
 
 CREATE TABLE IF NOT EXISTS event_booking_idempotency_keys (
   key              TEXT PRIMARY KEY,
@@ -539,6 +539,14 @@ CREATE TABLE IF NOT EXISTS forms (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 , on_submit_message_type TEXT CHECK (on_submit_message_type IN ('text', 'flex')) DEFAULT NULL, on_submit_message_content TEXT DEFAULT NULL, on_submit_webhook_url TEXT, on_submit_webhook_headers TEXT, on_submit_webhook_fail_message TEXT, og_title TEXT, og_description TEXT, og_image_url TEXT);
+
+CREATE TABLE IF NOT EXISTS friend_add_taps (
+  line_user_id    TEXT NOT NULL,
+  line_account_id TEXT NOT NULL DEFAULT '',
+  ref_code        TEXT NOT NULL,
+  tapped_at       TEXT NOT NULL,
+  PRIMARY KEY (line_user_id, line_account_id)
+);
 
 CREATE TABLE IF NOT EXISTS friend_external_ids (
  id TEXT PRIMARY KEY,friend_id TEXT NOT NULL,line_account_id TEXT NOT NULL,provider TEXT NOT NULL,

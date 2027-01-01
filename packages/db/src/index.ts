@@ -21,6 +21,7 @@ export * from './stripe';
 export * from './health';
 export * from './automations';
 export * from './entry-routes';
+export * from './friend-add-taps';
 export * from './tracked-links';
 export * from './forms';
 export * from './ad-platforms';

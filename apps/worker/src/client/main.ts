@@ -33,6 +33,8 @@ declare const liff: {
   getAccessToken(): string | null;
   getDecodedIDToken(): { sub: string; name?: string; email?: string; picture?: string } | null;
   getFriendship(): Promise<{ friendFlag: boolean }>;
+  /** LIFF v2.28.0 以降。この画面の上に友だち追加の確認を出す。 */
+  requestFriendship?(): Promise<void>;
   isInClient(): boolean;
   closeWindow(): void;
   logout(): void;
@@ -131,11 +133,15 @@ function showFriendAdd(profile: { displayName: string; pictureUrl?: string }) {
   // 一度発火したら listener を外して、ユーザーが LIFF をフォアグラウンド復帰するたびに
   // 重複 push が走らないようにする（送信後にアプリ切り替えで再発火する事故を防ぐ）
   let formLinkSent = false;
+  let checking = false;
+  let finished = false;
   const onVisibilityChange = async () => {
-    if (document.visibilityState !== 'visible') return;
+    if (document.visibilityState !== 'visible' || checking || finished) return;
+    checking = true;
     try {
       const { friendFlag } = await liff.getFriendship();
       if (!friendFlag) return;
+      finished = true;
 
       // Re-link now that the friends row exists. For first-time users the
       // pre-add POST in linkAndAddFlow ran before the follow webhook created
@@ -153,6 +159,8 @@ function showFriendAdd(profile: { displayName: string; pictureUrl?: string }) {
               displayName: fp.displayName,
               existingUuid: getSavedUuid(),
               ref: getRef() || undefined,
+              // 経路の動作は、友だち追加の通知を受けた側が済ませる。
+              afterAdd: true,
               igt: params.get('igt') ?? undefined,
               ig: params.get('ig') || undefined,
               iga: params.get('iga') || undefined,
@@ -196,9 +204,21 @@ function showFriendAdd(profile: { displayName: string; pictureUrl?: string }) {
       showCompletion(profile, false);
     } catch {
       // ignore
+    } finally {
+      checking = false;
     }
   };
   document.addEventListener('visibilitychange', onVisibilityChange);
+
+  // 画面を移らずに友だち追加できる確認を、先に出す。使えない環境や「追加しない」を
+  // 選んだ人には、下の「友だち追加して始める」ボタンが残る。
+  const askFriendship = async () => {
+    await liff.requestFriendship!();
+    await onVisibilityChange();
+  };
+  if (liff.isInClient() && typeof liff.requestFriendship === 'function') {
+    askFriendship().catch(() => {});
+  }
 }
 
 function showCompletion(profile: { displayName: string; pictureUrl?: string }, isRecovery: boolean) {
@@ -266,6 +286,7 @@ async function linkAndAddFlow() {
         displayName: profile.displayName,
         existingUuid: existingUuid,
         ref: ref,
+        isFriend: friendship.friendFlag,
         igt: linkParams.get('igt') ?? undefined,
         ig: linkParams.get('ig') || '',
         iga: linkParams.get('iga') || '',

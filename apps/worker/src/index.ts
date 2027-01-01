@@ -470,6 +470,9 @@ app.get('/r/:ref', async (c) => {
   const isIOS = /iphone|ipad|ipod/.test(ua);
   const isAndroid = /android/.test(ua);
 
+  // LINE の中で開いた人は、もう LINE にいるので「LINEで開く」の画面を挟まない。
+  if (isMobile && /\bline\//.test(ua)) return c.redirect(liffTarget, 302);
+
   if (isMobile) {
     // OS-aware mobile UI. Per-browser detection (X / IG / FB) intentionally avoided —
     // we only branch on iOS vs Android because the recovery primitives differ:

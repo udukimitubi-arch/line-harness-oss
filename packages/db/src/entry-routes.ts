@@ -9,6 +9,7 @@ export interface EntryRoute {
   pool_id: string | null;
   intro_template_id: string | null;
   run_account_friend_add_scenarios: number;
+  intro_new_friends_only?: number;
   is_active: number;
   created_at: string;
   updated_at: string;
@@ -41,6 +42,8 @@ export interface CreateEntryRouteInput {
   poolId?: string | null;
   introTemplateId?: string | null;
   runAccountFriendAddScenarios?: boolean;
+  /** true なら、追加直後のテンプレートを新しく友だちになった人だけに送る。 */
+  introNewFriendsOnly?: boolean;
   isActive?: boolean;
 }
 
@@ -83,8 +86,8 @@ export async function createEntryRoute(
       `INSERT INTO entry_routes
          (id, ref_code, name, tag_id, scenario_id, redirect_url,
           pool_id, intro_template_id, run_account_friend_add_scenarios,
-          is_active, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          intro_new_friends_only, is_active, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       id,
@@ -96,6 +99,7 @@ export async function createEntryRoute(
       input.poolId ?? null,
       input.introTemplateId ?? null,
       runAccount,
+      input.introNewFriendsOnly ? 1 : 0,
       isActive,
       now,
       now,
@@ -144,6 +148,10 @@ export async function updateEntryRoute(
   if (input.runAccountFriendAddScenarios !== undefined) {
     fields.push('run_account_friend_add_scenarios = ?');
     values.push(input.runAccountFriendAddScenarios ? 1 : 0);
+  }
+  if (input.introNewFriendsOnly !== undefined) {
+    fields.push('intro_new_friends_only = ?');
+    values.push(input.introNewFriendsOnly ? 1 : 0);
   }
   if (input.isActive !== undefined) { fields.push('is_active = ?'); values.push(input.isActive ? 1 : 0); }
 
