@@ -53,4 +53,24 @@ describe('ensureFriend', () => {
     await p;
     expect(passed).toBe(true);
   });
+
+  it('LINEの中では友だち追加の確認をその場で出し、追加されたらすぐフォームへ進む', async () => {
+    const { doc } = fakeDoc();
+    let friend = false;
+    const requestFriendship = vi.fn(async () => { friend = true; });
+    await ensureFriend({ getFriendship: async () => ({ friendFlag: friend }), isInClient: () => true, requestFriendship }, '@x', doc);
+    expect(requestFriendship).toHaveBeenCalledTimes(1);
+  });
+
+  it('確認を出せなかったときは、ボタンの画面が残る', async () => {
+    vi.useFakeTimers();
+    const { app, doc } = fakeDoc();
+    let friend = false;
+    const p = ensureFriend({ getFriendship: async () => ({ friendFlag: friend }), isInClient: () => true, requestFriendship: async () => { throw new Error('x'); } }, '@x', doc);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(app.innerHTML).toContain('友だち追加する');
+    friend = true;
+    await vi.advanceTimersByTimeAsync(2100);
+    await p;
+  });
 });
